@@ -146,6 +146,3 @@ jobs:
 
       - name: Build desktop
         run: cd desktop && wails3 build
-
-      - name: Package Linux installers
-        run: ./scripts/package-desktop.sh linux amd64 0.0.0-ci
