@@ -1,0 +1,12 @@
+[package]
+name = "netrelay-bridge"
+version = "0.1.0"
+edition = "2021"
+description = "NetRelay 客户端核心的 stdio JSON-RPC 桥"
+license = "MIT"
+
+[dependencies]
+serde_json = "1"
+
+[lib]
+path = "src/lib.rs"

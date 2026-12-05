@@ -1,0 +1,35 @@
+# 构建产物
+dist/
+binaries/
+stage/
+
+# Go
+*.test
+*.out
+coverage.*
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Node / 前端
+node_modules/
+desktop/dist/
+*.tsbuildinfo
+
+# Rust
+target/
+desktop/src-tauri/binaries/
+desktop/src-tauri/gen/
+
+# 编辑器 / 系统
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# 本地配置与证书（避免误提交密钥）
+configs/*.local.yaml
+*.pem
+*.key
