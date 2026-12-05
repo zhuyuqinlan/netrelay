@@ -132,7 +132,15 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install NSIS
-        run: choco install nsis --no-progress -y
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          $nsis = @("C:\Program Files (x86)\NSIS", "C:\Program Files\NSIS") |
+            Where-Object { Test-Path (Join-Path $_ "makensis.exe") } |
+            Select-Object -First 1
+          if (-not $nsis) { throw "NSIS makensis.exe not found" }
+          $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Write-Host "NSIS installed at $nsis"
 
       - name: Setup Go
         uses: actions/setup-go@v5
