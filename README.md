@@ -72,7 +72,7 @@ make build-desktop   # 打包安装包
 GitHub Actions 位于 `.github/workflows/`：
 
 - `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Tauri（含托盘）编译检查；也可被发布流程复用。
-- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端/客户端核心发行包与 Linux、Windows（macOS 可选）桌面安装包，校验后创建或更新 GitHub Release。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端/客户端核心发行包与 Linux、Windows 桌面安装包，校验后创建或更新 GitHub Release。macOS 安装包默认跳过，可在仓库 Actions Variables 设置 `NETRELAY_BUILD_MACOS=true` 启用（未签名）。
 
 ```bash
 git tag v1.0.0

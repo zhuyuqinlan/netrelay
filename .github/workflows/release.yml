@@ -203,6 +203,7 @@ jobs:
   desktop-macos:
     name: Desktop macOS (unsigned)
     needs: ci
+    if: ${{ vars.NETRELAY_BUILD_MACOS == 'true' }}
     runs-on: macos-14
     continue-on-error: true
     steps:
@@ -257,7 +258,7 @@ jobs:
 
   verify:
     name: Verify artifacts
-    needs: [build-go, desktop-linux, desktop-windows, desktop-macos]
+    needs: [build-go, desktop-linux, desktop-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
