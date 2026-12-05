@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本地生成 Go 发行包并校验：服务端 Linux + 客户端核心全平台。
+# 本地生成服务端发行包并校验；桌面端安装包由 Wails 构建脚本生成。
 #
 # 用法: release-go.sh <version> <commit> <build_time>
 set -euo pipefail
@@ -24,18 +24,11 @@ build_and_pack() {
 build_and_pack server linux amd64
 build_and_pack server linux arm64
 
-# 客户端核心：桌面端 sidecar 与无 UI 场景共用。
-build_and_pack core linux amd64
-build_and_pack core linux arm64
-build_and_pack core windows amd64
-build_and_pack core darwin amd64
-build_and_pack core darwin arm64
-
 # 汇总校验和（不含以往运行残留）。
 (
   cd dist
   shopt -s nullglob
-  files=(netrelay-server-*.tar.gz netrelay-core-*.zip)
+  files=(netrelay-server-*.tar.gz netrelay-client-*)
   [[ ${#files[@]} -gt 0 ]] || { echo "release-go: 没有生成发行包" >&2; exit 1; }
   sha256sum "${files[@]}" > SHA256SUMS
   cat SHA256SUMS

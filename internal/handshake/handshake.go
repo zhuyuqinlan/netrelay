@@ -35,7 +35,9 @@ type ServerConfig struct {
 	HeartbeatInterval time.Duration
 	Limits            protocol.Limits
 	DeviceLookup      func(id string) (Device, bool)
-	Logger            *slog.Logger
+	// Password 是服务端配置的共享密码；为空表示未设置。
+	Password string
+	Logger   *slog.Logger
 }
 
 // Result 是握手结果。
@@ -95,11 +97,21 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 		return nil, reject(c, protocol.CodeBadRequest, "device_id is required")
 	}
 
-	dev, ok := cfg.DeviceLookup(reg.DeviceID)
-	if !ok {
-		cfg.Logger.Warn("auth: unknown device", "device_id", reg.DeviceID)
-		return nil, reject(c, protocol.CodeUnauthorized, "unknown device")
+	dev, known := cfg.DeviceLookup(reg.DeviceID)
+	// 认证密钥：优先使用服务端启动密码；否则使用该设备配置的 Token；
+	// 两者都为空表示免凭证（开放模式）。
+	secret := cfg.Password
+	if secret == "" && known {
+		secret = dev.Token
 	}
+	deviceName := reg.DeviceName
+	if known && dev.Name != "" {
+		deviceName = dev.Name
+	}
+	if deviceName == "" {
+		deviceName = reg.DeviceID
+	}
+
 	nonce, err := auth.GenerateNonce()
 	if err != nil {
 		return nil, reject(c, protocol.CodeInternal, "cannot generate nonce")
@@ -127,12 +139,12 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 	if err := protocol.DecodeControl(f, &a); err != nil {
 		return nil, reject(c, protocol.CodeBadRequest, "invalid AUTH")
 	}
-	if a.DeviceID != dev.ID || a.Nonce != nonce || time.Now().Unix() > exp {
-		cfg.Logger.Warn("auth: challenge mismatch", "device_id", dev.ID)
+	if a.DeviceID != reg.DeviceID || a.Nonce != nonce || time.Now().Unix() > exp {
+		cfg.Logger.Warn("auth: challenge mismatch", "device_id", reg.DeviceID)
 		return nil, reject(c, protocol.CodeUnauthorized, "authentication failed")
 	}
-	if !auth.Verify(dev.Token, dev.ID, nonce, a.Proof, ts) {
-		cfg.Logger.Warn("auth: invalid proof", "device_id", dev.ID)
+	if secret != "" && !auth.Verify(secret, reg.DeviceID, nonce, a.Proof, ts) {
+		cfg.Logger.Warn("auth: invalid proof", "device_id", reg.DeviceID)
 		return nil, reject(c, protocol.CodeUnauthorized, "authentication failed")
 	}
 
@@ -145,8 +157,8 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 		hb = 20 * time.Second
 	}
 	ack := protocol.AuthOK{
-		DeviceID:            dev.ID,
-		DeviceName:          dev.Name,
+		DeviceID:            reg.DeviceID,
+		DeviceName:          deviceName,
 		SessionID:           sessionID,
 		Proto:               int(protocol.Version),
 		ServerTime:          time.Now().Unix(),
@@ -159,8 +171,8 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 	_ = c.SetReadDeadline(time.Time{})
 	_ = c.SetWriteDeadline(time.Time{})
 	return &Result{
-		DeviceID:    dev.ID,
-		DeviceName:  dev.Name,
+		DeviceID:    reg.DeviceID,
+		DeviceName:  deviceName,
 		SessionID:   sessionID,
 		Proto:       int(protocol.Version),
 		Limits:      cfg.Limits,
@@ -210,10 +222,7 @@ func Client(ctx context.Context, c *wsconn.Conn, cfg ClientConfig) (*Result, err
 	if err := protocol.DecodeControl(f, &ch); err != nil {
 		return nil, fmt.Errorf("handshake: invalid CHALLENGE: %w", err)
 	}
-	proof, err := auth.Proof(cfg.Token, cfg.DeviceID, ch.Nonce, ch.TS)
-	if err != nil {
-		return nil, fmt.Errorf("handshake: proof: %w", err)
-	}
+	proof := auth.Proof(cfg.Token, cfg.DeviceID, ch.Nonce, ch.TS)
 	if err := writeControl(c, protocol.TypeAuth, protocol.Auth{
 		DeviceID: cfg.DeviceID,
 		Nonce:    ch.Nonce,

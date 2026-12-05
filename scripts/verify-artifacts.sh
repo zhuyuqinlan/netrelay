@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 校验 dist/ 下的构建产物：裸二进制、Go 发行归档、桌面安装包与 SHA256SUMS。
+# 校验 dist/ 下的构建产物：服务端二进制、Go 发行归档、桌面安装包与 SHA256SUMS。
 #
 # 用法: verify-artifacts.sh <dist-dir> [version]
 set -euo pipefail
@@ -41,7 +41,7 @@ match_arch() {
 
 # ---- 1. 裸二进制（make build / build-all 的输出） ----
 if [[ -d "$dist/bin" ]]; then
-  for p in "$dist"/bin/netrelay-server-* "$dist"/bin/netrelay-core-*; do
+  for p in "$dist"/bin/netrelay-server-*; do
     [[ -f "$p" ]] || continue
     found=1
     base="$(basename "$p")"
@@ -54,7 +54,7 @@ if [[ -d "$dist/bin" ]]; then
 fi
 
 # ---- 2. Go 发行归档 ----
-archives=("$dist"/netrelay-server-*.tar.gz "$dist"/netrelay-server-*.zip "$dist"/netrelay-core-*.zip)
+archives=("$dist"/netrelay-server-*.tar.gz)
 for p in "${archives[@]}"; do
   [[ -f "$p" ]] || continue
   found=1
@@ -71,27 +71,13 @@ for p in "${archives[@]}"; do
   work="$tmp/$base"
   mkdir -p "$work"
 
-  if [[ "$base" == *.tar.gz ]]; then
-    listing="$(tar -tzf "$p")"
-    grep -qE '^netrelay-server/netrelay-server$' <<<"$listing" \
-      || { echo "verify: FAIL: $base 缺少可执行文件" >&2; fail=1; }
-    grep -qE '^netrelay-server/config\.example\.yaml$' <<<"$listing" \
-      || { echo "verify: FAIL: $base 缺少 config.example.yaml" >&2; fail=1; }
-    tar -xzf "$p" -C "$work" netrelay-server/netrelay-server 2>/dev/null || true
-    target="$work/netrelay-server/netrelay-server"
-  else
-    listing="$(unzip -l "$p")"
-    grep -qE ' netrelay-(server|core)/netrelay-(server|core)(\.exe)?$' <<<"$listing" \
-      || { echo "verify: FAIL: $base 缺少可执行文件" >&2; fail=1; }
-    grep -qE ' netrelay-(server|core)/config\.example\.yaml$' <<<"$listing" \
-      || { echo "verify: FAIL: $base 缺少 config.example.yaml" >&2; fail=1; }
-    if grep -qE '\.go$|_test\.go' <<<"$listing"; then
-      echo "verify: FAIL: $base 混入源码或测试文件" >&2
-      fail=1
-    fi
-    unzip -q -o "$p" -d "$work" >/dev/null 2>&1 || true
-    target="$(find "$work" -type f \( -name netrelay-server -o -name netrelay-core -o -name 'netrelay-*.exe' \) | head -1)"
-  fi
+  listing="$(tar -tzf "$p")"
+  grep -qE '^netrelay-server/netrelay-server$' <<<"$listing" \
+    || { echo "verify: FAIL: $base 缺少可执行文件" >&2; fail=1; }
+  grep -qE '^netrelay-server/config\.example\.yaml$' <<<"$listing" \
+    || { echo "verify: FAIL: $base 缺少 config.example.yaml" >&2; fail=1; }
+  tar -xzf "$p" -C "$work" netrelay-server/netrelay-server 2>/dev/null || true
+  target="$work/netrelay-server/netrelay-server"
 
   if [[ -n "${target:-}" && -f "$target" ]]; then
     match_arch "$target" "$arch" || {
@@ -114,7 +100,7 @@ for p in "${installers[@]}"; do
   size="$(stat -c%s "$p" 2>/dev/null || stat -f%z "$p")"
   check_version_name "$base"
   case "$base" in
-    *.AppImage|*.deb|*-setup.exe|*.dmg) ok "安装包 $base ($size bytes)" ;;
+    *.AppImage|*.deb|*.rpm|*-setup.exe|*.dmg) ok "安装包 $base ($size bytes)" ;;
     *) echo "verify: FAIL: 未知安装包格式: $base" >&2; fail=1 ;;
   esac
   if [[ "$size" -lt 1000000 ]]; then

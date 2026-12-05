@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 用法: build-go.sh <server|core> <os> <arch> <version> <commit> <build_time> <outfile>
+# 用法: build-go.sh <server> <os> <arch> <version> <commit> <build_time> <outfile>
 set -euo pipefail
 
 component="$1"; os="$2"; arch="$3"; version="$4"; commit="$5"; build_time="$6"; outfile="$7"
@@ -8,7 +8,6 @@ cd "$root"
 
 case "$component" in
   server) pkg="./cmd/netrelay-server" ;;
-  core)   pkg="./cmd/netrelay-core" ;;
   *) echo "unknown component: $component" >&2; exit 2 ;;
 esac
 

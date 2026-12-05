@@ -29,7 +29,7 @@
 ## 2. 系统上下文
 
 ```text
-                        公网服务器 play.zhuyuqinlan.top
+                        公网服务器 relay.example.com
                              TCP 32920 / WSS /znet
                                       |
                               NetRelay Server
@@ -65,8 +65,7 @@
 ```text
 netrelay/
 ├── cmd/
-│   ├── netrelay-server/          # 服务端入口
-│   └── netrelay-core/            # 客户端 Go 核心（CLI + Tauri sidecar）
+│   └── netrelay-server/          # 服务端入口
 ├── internal/
 │   ├── version/                  # 版本注入与 --version
 │   ├── config/                   # 服务端/客户端 YAML、校验、env 展开
@@ -79,13 +78,14 @@ netrelay/
 │   ├── wsserver/                 # HTTP/TLS/WebSocket 服务端
 │   ├── wsclient/                 # WebSocket 客户端、TLS、重连
 │   ├── clientcore/               # 客户端核心：发布、映射、本地监听
-│   ├── ipc/                      # stdio NDJSON JSON-RPC
 │   ├── admin/                    # Unix Socket 只读管理接口
 │   ├── stats/                    # 计数器、速率
 │   └── testutil/                 # 内存 transport、临时证书、测试帧
-├── desktop/                      # Tauri + Vue
-│   ├── src/                      # Vue 页面 / stores / components
-│   └── src-tauri/                # Rust sidecar 桥、tauri.conf.json
+├── desktop/                      # Wails v3 单进程应用
+│   ├── main.go                   # 应用、窗口、托盘
+│   ├── service.go                # 前端绑定：Request/状态/配置
+│   ├── events.go                 # 状态与列表事件推送
+│   └── frontend/                 # Vue 页面 / stores / components
 ├── configs/                      # server / client-a / client 示例配置
 ├── scripts/                      # build / package / verify / integration
 ├── tests/integration/            # 多客户端集成测试（Go）
@@ -105,8 +105,7 @@ session   ← protocol, stats
 relay     ← session, registry
 wsserver  ← session, config, auth
 wsclient  ← session, config, auth
-clientcore← wsclient, registry(本地视图), config, ipc
-ipc       ← 无网络依赖
+clientcore← wsclient, registry(本地视图), config
 ```
 
 规则：
@@ -143,7 +142,7 @@ ipc       ← 无网络依赖
 
 **单端口保证：** 组件只创建一个 TCP Listener。管理接口是 Unix Socket，不进入公网监听；`scripts/single-port-check.sh` 会在真实进程上用 `ss` 断言只有一个 TCP LISTEN。
 
-**热重载：** SIGHUP 重新加载配置文件中的设备列表、Token、ACL 与证书内容（同一路径覆盖）。监听地址、路径、证书路径、限流/心跳参数变更需要重启进程。
+**热重载：** SIGHUP 重新加载配置文件中的设备列表、Token、`server.password`、ACL 与证书内容（同一路径覆盖）。监听地址、路径、证书路径、限流/心跳参数变更需要重启进程。
 
 ### 4.2 Session
 
@@ -193,9 +192,11 @@ type InboundStream struct {
 REGISTER → CHALLENGE → AUTH(HMAC) → AUTH_OK
 ```
 
-- 设备配置是唯一身份来源；`device_id` 必须匹配配置。
+- 服务端在配置文件的 `server.password` 设置共享密码；所有客户端必须提交相同密码。
+- 未设置密码且设备未配置 Token 时进入免凭证模式（开放）；未列出的设备按默认权限自动登记。
+- 设备配置用于名称与权限；`device_id` 不必预先列出。
 - 会话身份在 AUTH_OK 后固定；后续消息中的任何 `device_id` 字段都不改变身份。
-- Token 只存在于服务端配置与客户端本地配置；不通过协议传输。
+- 密码/Token 只存在于服务端与客户端本地配置；不通过协议传输。
 
 #### 注册表
 
@@ -283,24 +284,18 @@ B 本地 TCP 读 → B session 发送窗口 → WS → 服务端 B 流入队
 - 为每个启用的映射启动本地 `net.Listener`（默认只绑定 `127.0.0.1`）。
 - 接受本地连接 → `OPEN_STREAM(service_id)` → 成功后双向拷贝；失败则关闭本地连接。
 - 处理服务端拨入的流：校验 `service_id` 属于本设备且已发布 → 拨本地 target（超时 10s）→ `STREAM_ACCEPT` → 拷贝。
-- 将状态、设备/服务列表、日志、统计通过 IPC 提供给 Tauri。
-- CLI 模式不启动 IPC，直接按配置运行，便于 Phase 2/3 验证。
+- 将状态、设备/服务列表、日志、统计通过 Wails 事件与绑定方法提供给前端。
 
 **本地映射不实现任何代理协议解析**：它只是 TCP 转发。HTTP、SSH、数据库协议都透明。
 
-### 4.6 IPC（Tauri）
+### 4.6 桌面端（Wails v3）
 
-- `netrelay-core --config ... --ipc stdio`
-- stdout：NDJSON JSON-RPC 2.0；stderr：日志。
-- Tauri Rust 侧：
-  - 启动 sidecar（`externalBin`）。
-  - 读取 stdout 行 → 解析 → `app.emit("core://event", ...)`。
-  - Tauri command → 写一行 JSON 到 stdin。
-  - 子进程退出 → 发事件给 UI；可手动重启。
-  - 窗口关闭 → 先发 `core.shutdown`，等待 3s，再 kill。
-- 事件：`state`、`devices`、`services`、`mappings`、`stats`、`log`、`error`。
-- 命令：`status`、`devices.list`、`services.list`、`services.publish`、`services.unpublish`、`mappings.list/add/update/remove`、`logs.query`、`config.get`（Token 脱敏）、`config.update`、`core.shutdown`。
-- 不在本地开 TCP 端口，不需要 IPC Token。
+- 单进程：Wails 应用直接导入 `internal/clientcore`，不启动 sidecar，不使用 IPC。
+- Go 绑定：`Service.Request(method, params)` 统一承接原有命令语义（`status`、`devices.list`、`services.list/publish/unpublish`、`mappings.*`、`logs.query`、`config.get/save`、`device.generate`、`core.restart/shutdown`、`app.quit`）。
+- 事件：Go 侧通过 `app.Event.Emit` 推送 `event.state`、`event.devices`、`event.services`、`event.mappings`、`event.stats`、`event.error`。
+- 前端：`@wailsio/runtime` 的 `Call.ByName` / `Events.On`；纯浏览器开发自动回退到内置 mock。
+- 生命周期：关闭窗口隐藏到托盘；托盘菜单提供显示主窗口、重启连接、退出；单实例运行时第二次启动只聚焦已有窗口。
+- 首次启动没有配置时进入引导页，保存到用户配置目录（`~/.config/netrelay/client.yaml`）。
 
 ### 4.7 管理接口
 
@@ -454,10 +449,10 @@ Server: session close
 
 | 风险 | 防护 |
 |---|---|
-| 冒充设备 | HMAC 挑战应答；device_id 必须与 Token 绑定；AUTH 后忽略自称 ID |
+| 冒充设备 | HMAC 挑战应答；proof 依赖共享密码/Token；AUTH 后忽略自称 ID |
 | 未授权访问服务 | 服务 ACL + 设备级 allowed_owners；列表过滤；OPEN_STREAM 二次校验 |
 | 任意目标 SSRF | 协议没有“目标地址”字段；目标只存在于发布者本地配置 |
-| Token 泄露 | 不上线传输；日志脱敏；配置 0600；支持环境变量 |
+| 密码/Token 泄露 | 不上线传输；日志脱敏；配置 0600；支持环境变量占位符 |
 | 暴力认证 | 每 IP 失败限流 + 封禁；nonce 一次性；常量时间比较 |
 | 连接/流耗尽 | 每 IP/设备/全局上限；打开速率限制；空闲超时 |
 | 慢消费者 | 每流窗口 + 有界队列；超限 RST；会话写超时 |
@@ -669,7 +664,7 @@ device:
   token: "${NETRELAY_TOKEN_B}"
 
 server:
-  url: "wss://play.zhuyuqinlan.top:32920/znet"
+  url: "wss://relay.example.com:32920/znet"
   connect_timeout: 10s
   tls:
     ca_file: ""                    # 空 = 系统根证书；支持相对路径（相对本配置文件目录）
@@ -694,9 +689,6 @@ mappings:
     device: "dev_bgreabmrhp5yjsi2mfqe3f2giy"
     service: "web"
     enabled: true
-
-ipc:
-  mode: "stdio"                   # stdio | none
 
 log:
   level: "info"

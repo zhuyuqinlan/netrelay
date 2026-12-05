@@ -238,7 +238,7 @@
 - `SHA256SUMS`、Release notes、预发布。
 - `deploy/netrelay-server.service`、Nginx 示例、配置示例。
 - 部署文档、使用文档、故障排查。
-- 公网 `play.zhuyuqinlan.top:32920/znet` 端到端验收。
+- 公网 `relay.example.com:32920/znet` 端到端验收。
 
 ### 退出条件
 

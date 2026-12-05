@@ -18,6 +18,7 @@ import (
 	"github.com/zhuyuqinlan/netrelay/internal/protocol"
 	"github.com/zhuyuqinlan/netrelay/internal/relay"
 	"github.com/zhuyuqinlan/netrelay/internal/session"
+	"github.com/zhuyuqinlan/netrelay/internal/version"
 	"github.com/zhuyuqinlan/netrelay/internal/wsclient"
 )
 
@@ -246,7 +247,7 @@ func (c *Core) connectAndServe(ctx context.Context) error {
 		DeviceID:      c.cfg.Device.ID,
 		DeviceName:    c.cfg.Device.Name,
 		Token:         c.cfg.Device.Token,
-		ClientVersion: "dev",
+		ClientVersion: version.Version,
 	})
 	if err != nil {
 		wc.Close()

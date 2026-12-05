@@ -7,22 +7,22 @@
 - **单端口**：公网只暴露 WSS 入口，业务流复用同一条连接。
 - **双向**：客户端既可发布本地服务，也可映射其他设备的服务。
 - **无 GOST 依赖**：自研帧协议与连接管理，不提供任意目标 CONNECT，避免 SSRF/开放代理。
-- **认证**：设备 ID + Token，HMAC 挑战应答，Token 不落日志。
+- **认证**：服务端启动密码（可选）+ HMAC 挑战应答；未设置密码则客户端免凭证，密码不落日志。
 - **可控访问**：服务支持 `public` / `allowlist` / `private` 三种访问级别。
 - **健壮性**：每流信用窗口、半关闭（DATA/FIN 有序）、空闲流回收、指数退避重连、断线重连后映射恢复、SIGHUP 热重载证书与设备配置。
-- **桌面端**：Vue 3 界面 + Rust sidecar 桥 + Tauri 2；Go 核心以 `--ipc stdio` 运行，stdout 只输出 NDJSON JSON-RPC 2.0。紧凑窗口（默认 420×640）并支持系统托盘，关闭窗口时隐藏到托盘而不中断核心。
+- **桌面端**：Vue 3 界面 + Wails v3 单进程应用，Go 直接驱动客户端核心，无 sidecar、无 IPC。紧凑窗口（默认 420×640）并支持系统托盘，关闭窗口时隐藏到托盘而不中断连接。
 
 ## 目录
 
 ```text
-cmd/                 服务端与客户端核心入口
-internal/            协议、会话、认证、配置、IPC、中继等实现
+cmd/                 服务端入口
+internal/            协议、会话、认证、配置、客户端核心、中继等实现
 tests/integration/   多客户端集成测试
 configs/             示例配置
-desktop/             Vue 前端 + Tauri 外壳
-desktop/bridge/      与核心通信的 Rust stdio 桥（不依赖 Tauri）
+desktop/             Wails v3 应用（Go main + 系统托盘）
+desktop/frontend/    Vue 3 前端
 docs/                架构、协议、决策、路线图
-scripts/             构建、校验、冒烟与压测脚本
+scripts/             构建、打包、校验与压测脚本
 ```
 
 ## 快速开始
@@ -30,49 +30,50 @@ scripts/             构建、校验、冒烟与压测脚本
 ### 1. 构建
 
 ```bash
-make build          # 生成本机服务端与客户端核心
-make build-all      # 交叉编译目标矩阵
+make build          # 生成本机服务端
+make build-all      # 交叉编译服务端目标矩阵
 ```
 
 ### 2. 启动服务端
 
 ```bash
-export NETRELAY_TOKEN_A="$(openssl rand -hex 32)"
 cp configs/server.example.yaml configs/server.local.yaml
-# 编辑 devices 中的设备 ID 与 Token
+# 可选：在 server.password 填写共享连接密码；留空则客户端无需凭证
+# 启动时可省略 -config：自动查找当前目录 server.yaml / server.local.yaml / configs/server.yaml
 ./dist/bin/netrelay-server-linux-amd64 -config configs/server.local.yaml
 ```
 
-### 3. 启动客户端核心
+### 3. 启动桌面客户端
+
+安装 Wails v3 CLI（版本需与 `desktop/go.mod` 一致）：
 
 ```bash
-export NETRELAY_TOKEN_A="..."
-./dist/bin/netrelay-core-linux-amd64 -config configs/client-a.example.yaml
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 ```
 
-发布服务与映射的配置写法见 `configs/client.example.yaml`。
-
-### 4. 桌面端
-
-Linux 需要 WebKitGTK/GTK 开发库，Fedora：
+Linux 需要 GTK3 + WebKit2GTK 4.1 开发库，Fedora：
 
 ```bash
 sudo dnf install -y webkit2gtk4.1-devel gtk3-devel librsvg2-devel \
   libappindicator-gtk3-devel openssl-devel pkgconf-pkg-config \
   gcc gcc-c++ make patchelf
-pnpm --dir desktop install
-make desktop-dev     # 开发模式
-make build-desktop   # 打包安装包
 ```
 
-窗口默认 420×640，可自由缩放。点击关闭按钮会隐藏到系统托盘；托盘左键显示窗口，右键菜单可显示主窗口、重启核心或彻底退出。
+```bash
+make desktop-dev     # 开发模式
+make build-desktop   # 构建当前平台客户端
+make package-desktop # 生成安装包（Linux: AppImage/deb/rpm）
+```
+
+首次启动会进入配置引导页，填写服务器地址与设备凭据后保存到
+`~/.config/netrelay/client.yaml`（可用 `NETRELAY_CONFIG` 覆盖）。窗口默认 420×640，点击关闭按钮会隐藏到系统托盘；托盘左键显示窗口，右键菜单可显示主窗口、重启连接或彻底退出。
 
 ## CI / 发布
 
 GitHub Actions 位于 `.github/workflows/`：
 
-- `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Tauri（含托盘）编译检查；也可被发布流程复用。
-- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端/客户端核心发行包与 Linux、Windows 桌面安装包，校验后创建或更新 GitHub Release。macOS 安装包默认跳过，可在仓库 Actions Variables 设置 `NETRELAY_BUILD_MACOS=true` 启用（未签名）。
+- `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建与 Linux 安装包检查；也可被发布流程复用。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端发行包与 Linux（AppImage/deb/rpm）、Windows 桌面安装包，校验后创建或更新 GitHub Release。macOS 安装包默认跳过，可在仓库 Actions Variables 设置 `NETRELAY_BUILD_MACOS=true` 启用（未签名）。
 
 ```bash
 git tag v1.0.0
@@ -103,6 +104,6 @@ make test-soak         # 10 分钟稳定性压测（可选）
 
 ## 安全说明
 
-- 配置中的 Token 仅通过环境变量或本地文件提供；日志与 IPC `config.get` 均已脱敏。
+- 配置中的连接密码/Token 仅通过本地配置文件或环境变量提供；日志与 IPC `config.get` 均已脱敏。
 - 服务端不解析任意目标地址，客户端只能发布配置中声明的本地 target。
 - 私钥、证书与本地配置（`*.local.yaml`、`*.key`、`*.pem`）默认被 `.gitignore` 忽略。

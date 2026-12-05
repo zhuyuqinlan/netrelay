@@ -1,13 +1,15 @@
 # NetRelay 客户端核心示例配置（A 角色：发布本地 Web 服务，供 B/C 映射访问）。
 # 未知字段会导致启动失败；环境变量占位符会在解析前展开。
+# 连接凭证可选：对应服务端配置文件的 `server.password`。
 
 device:
   id: "dev_bgreabmrhp5yjsi2mfqe3f2giy"
   name: "A-laptop"
-  token: "${NETRELAY_TOKEN_A}"
+  # 连接凭证可选：服务端设置了共享密码时填写相同密码，否则留空。
+  token: ""
 
 server:
-  url: "wss://play.zhuyuqinlan.top:32920/znet"
+  url: "wss://relay.example.com:32920/znet"
   connect_timeout: 10s
   tls:
     ca_file: ""                    # 空 = 系统根证书

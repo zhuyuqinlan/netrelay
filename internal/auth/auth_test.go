@@ -6,25 +6,22 @@ import (
 )
 
 func TestProofAndVerify(t *testing.T) {
-	token, err := GenerateToken()
-	if err != nil {
-		t.Fatal(err)
-	}
+	secret := "my-server-password"
 	nonce, err := GenerateNonce()
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof, err := Proof(token, "dev_abc", nonce, 123)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !Verify(token, "dev_abc", nonce, proof, 123) {
+	proof := Proof(secret, "dev_abc", nonce, 123)
+	if !Verify(secret, "dev_abc", nonce, proof, 123) {
 		t.Fatal("verify failed")
 	}
-	if Verify(token, "dev_other", nonce, proof, 123) {
+	if Verify("wrong-password", "dev_abc", nonce, proof, 123) {
+		t.Fatal("wrong password accepted")
+	}
+	if Verify(secret, "dev_other", nonce, proof, 123) {
 		t.Fatal("device mismatch accepted")
 	}
-	if Verify(token, "dev_abc", nonce, proof, 124) {
+	if Verify(secret, "dev_abc", nonce, proof, 124) {
 		t.Fatal("timestamp mismatch accepted")
 	}
 }

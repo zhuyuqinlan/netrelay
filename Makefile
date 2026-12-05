@@ -3,7 +3,6 @@ SHELL := bash
 
 MODULE      := github.com/zhuyuqinlan/netrelay
 SERVER      := netrelay-server
-CORE        := netrelay-core
 DIST        := dist
 VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT      ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
@@ -11,24 +10,23 @@ BUILD_TIME  ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 GOOS        ?= $(shell go env GOOS)
 GOARCH      ?= $(shell go env GOARCH)
 EXE         := $(if $(filter windows,$(GOOS)),.exe,)
+DESKTOP     := desktop
+PNPM        ?= pnpm
+WAILS       ?= $(shell command -v wails3 2>/dev/null || echo $(HOME)/go/bin/wails3)
 
-.PHONY: help build build-server build-client build-all test test-integration test-soak lint clean version release verify check-single-port check-ipc test-bridge build-ui build-sidecar desktop-dev build-desktop
+.PHONY: help build build-server build-all test test-integration lint clean version release verify check-single-port build-ui desktop-dev build-desktop package-desktop icons
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 	  | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
 
-build: build-server build-client ## 构建宿主平台服务端 + 客户端核心
+build: build-server ## 构建宿主平台服务端
 
 build-server: ## 构建服务端
 	./scripts/build-go.sh server $(GOOS) $(GOARCH) "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" \
 	  "$(DIST)/bin/$(SERVER)-$(GOOS)-$(GOARCH)$(EXE)"
 
-build-client: ## 构建客户端 Go 核心
-	./scripts/build-go.sh core $(GOOS) $(GOARCH) "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" \
-	  "$(DIST)/bin/$(CORE)-$(GOOS)-$(GOARCH)$(EXE)"
-
-build-all: ## 构建全部 Go 目标平台
+build-all: ## 构建服务端的全部目标平台
 	./scripts/build-all-go.sh "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)"
 
 test: ## Go 单元测试
@@ -37,42 +35,37 @@ test: ## Go 单元测试
 test-integration: ## 多客户端集成测试
 	./scripts/integration-test.sh
 
-test-soak: ## 长时间稳定性测试（默认 10m，可 SOAK=... 覆盖）
-	./scripts/soak-test.sh "$(SOAK)"
-
 lint: ## gofmt + go vet + golangci-lint（存在时）
 	./scripts/lint.sh
 
 clean: ## 删除构建产物
-	rm -rf $(DIST)
+	rm -rf $(DIST) $(DESKTOP)/bin
 
 version: ## 打印版本信息
 	@printf 'version=%s\ncommit=%s\nbuild_time=%s\ngo=%s/%s\n' \
 	  "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" "$(GOOS)" "$(GOARCH)"
 
-release: ## 生成本地 Go 发行包 + SHA256SUMS
+release: ## 生成本地服务端发行包 + SHA256SUMS
 	./scripts/release-go.sh "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)"
 
-verify: ## 校验 dist/bin 产物
+verify: ## 校验 dist/ 产物
 	./scripts/verify-artifacts.sh "$(DIST)" "$(VERSION)"
 
 check-single-port: build-server ## 断言服务端进程只有一个 TCP 监听
 	./scripts/single-port-check.sh "$(DIST)/bin/$(SERVER)-$(GOOS)-$(GOARCH)$(EXE)"
 
-check-ipc: ## 验证 --ipc stdio 的 stdout 只输出 NDJSON JSON-RPC
-	./scripts/ipc-smoke.sh
-
-test-bridge: ## 测试 Rust sidecar 桥
-	cd desktop/bridge && cargo test
-
 build-ui: ## 构建 Vue 前端
-	cd desktop && pnpm build
+	$(PNPM) --dir $(DESKTOP)/frontend install
+	$(PNPM) --dir $(DESKTOP)/frontend build
 
-build-sidecar: ## 为桌面端编译 sidecar 核心二进制
-	./scripts/build-sidecar.sh
-
-desktop-dev: ## 开发模式启动桌面端（Tauri dev）
+desktop-dev: ## 开发模式启动桌面端（Wails dev）
 	./scripts/desktop-dev.sh
 
-build-desktop: build-sidecar build-ui ## 打包桌面端安装包
-	cd desktop && pnpm tauri build --config '{"bundle":{"externalBin":["binaries/netrelay-core"]}}'
+build-desktop: ## 构建当前平台的桌面客户端二进制
+	cd $(DESKTOP) && $(WAILS) task build VERSION="$(VERSION)"
+
+icons: ## 从 SVG 重新生成各平台图标
+	./scripts/gen-icons.sh
+
+package-desktop: ## 生成当前平台的桌面安装包（Linux: AppImage/deb/rpm）
+	./scripts/package-desktop.sh "$$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/macos/')" "$(GOARCH)" "$(VERSION)"

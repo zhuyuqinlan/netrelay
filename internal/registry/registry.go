@@ -51,6 +51,8 @@ type Device struct {
 	CanPublish     bool
 	AllowedOwners  map[string]struct{}
 	AllowAllOwners bool
+	// Auto 表示该设备是握手时自动登记（非配置文件列出），热重载时保留。
+	Auto bool
 }
 
 // Registry 是内存注册表。
@@ -108,6 +110,7 @@ func (r *Registry) ApplyDevices(devices []config.ServerDevice, defaultMaxService
 		if cur, ok := r.devices[d.ID]; ok {
 			cur.Name = d.Name
 			cur.Token = d.Token
+			cur.Auto = false
 			cur.MaxServices = d.Permissions.MaxServices
 			if cur.MaxServices <= 0 {
 				cur.MaxServices = defaultMaxServices
@@ -132,6 +135,11 @@ func (r *Registry) ApplyDevices(devices []config.ServerDevice, defaultMaxService
 		if _, ok := next[id]; ok {
 			continue
 		}
+		// 握手时自动登记的设备不在配置中，热重载时保留，避免踢掉在线会话。
+		if old.Auto {
+			next[id] = old
+			continue
+		}
 		for _, svc := range old.Services {
 			delete(r.services, svc.ID)
 		}
@@ -141,6 +149,32 @@ func (r *Registry) ApplyDevices(devices []config.ServerDevice, defaultMaxService
 	}
 	r.devices = next
 	return removed
+}
+
+// EnsureDevice 为未知设备创建默认身份：允许发布、允许映射所有设备。
+// 用于服务端未显式列出的设备（共享密码或免凭证模式）。
+func (r *Registry) EnsureDevice(id, name string, defaultMaxServices int) {
+	if id == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.devices[id]; ok {
+		return
+	}
+	if name == "" {
+		name = id
+	}
+	r.devices[id] = &Device{
+		ID:             id,
+		Name:           name,
+		Services:       make(map[string]*Service),
+		MaxServices:    defaultMaxServices,
+		CanPublish:     true,
+		AllowedOwners:  make(map[string]struct{}),
+		AllowAllOwners: true,
+		Auto:           true,
+	}
 }
 
 // Lookup 返回握手所需的设备身份。

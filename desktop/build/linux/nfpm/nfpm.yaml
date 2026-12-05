@@ -1,0 +1,40 @@
+# nfpm 配置：生成 deb / rpm / archlinux 包。
+name: "netrelay-client"
+arch: ${GOARCH}
+platform: "linux"
+version: "${VERSION}"
+section: "net"
+priority: "optional"
+maintainer: "NetRelay <noreply@zhuyuqinlan.top>"
+description: "NetRelay 内网穿透客户端"
+vendor: "NetRelay"
+homepage: "https://github.com/zhuyuqinlan/netrelay"
+license: "MIT"
+release: "1"
+
+contents:
+  - src: "./bin/netrelay-client"
+    dst: "/usr/local/bin/netrelay-client"
+  - src: "./build/appicon-128.png"
+    dst: "/usr/share/icons/hicolor/128x128/apps/netrelay-client.png"
+  - src: "./build/linux/netrelay-client.desktop"
+    dst: "/usr/share/applications/netrelay-client.desktop"
+
+# 构建时使用 -tags gtk3，对应 GTK3 + WebKit2GTK 4.1。
+depends:
+  - libgtk-3-0
+  - libwebkit2gtk-4.1-0
+
+overrides:
+  rpm:
+    depends:
+      - gtk3
+      - webkit2gtk4.1
+
+  archlinux:
+    depends:
+      - gtk3
+      - webkit2gtk-4.1
+
+scripts:
+  postinstall: "./build/linux/nfpm/scripts/postinstall.sh"

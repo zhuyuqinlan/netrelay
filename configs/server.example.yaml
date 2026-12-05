@@ -1,10 +1,23 @@
 # NetRelay 服务端示例配置。
 # 未知字段会导致启动失败；环境变量占位符会在解析前展开。
 # 证书/私钥的相对路径相对于本文件所在目录解析。
+#
+# 配置文件查找顺序：-config 指定 > NETRELAY_CONFIG > 当前目录 server.yaml
+#   > server.local.yaml > configs/server.yaml > configs/server.local.yaml
+#   > 可执行文件同目录 server.yaml > ~/.config/netrelay/server.yaml
+#
+# 连接凭证：在 server.password 配置共享密码。
+#   - 设置密码：所有客户端必须使用相同密码连接。
+#   - 留空：不校验凭证（开放模式）。
+# devices 仅用于设备名称与权限；未列出的设备会自动以默认权限登记。
+# devices[].token 为旧版可选字段，仅在未设置共享密码时作为该设备的凭证。
 
 server:
   listen: "0.0.0.0:32920"
   path: "/znet"
+
+  # 连接凭证：留空表示无需凭证；支持环境变量占位符，如 "${NETRELAY_PASSWORD}"。
+  password: ""
 
   tls:
     # 两项都为空 = 明文 WS，仅用于反向代理后端、可信内网或测试。
@@ -57,7 +70,6 @@ server:
 devices:
   - id: "dev_bgreabmrhp5yjsi2mfqe3f2giy"
     name: "A-laptop"
-    token: "${NETRELAY_TOKEN_A}"
     permissions:
       publish: true
       max_services: 32
@@ -65,7 +77,6 @@ devices:
 
   - id: "dev_q2g3octfbmytrpbli2q4cecyau"
     name: "B-laptop"
-    token: "${NETRELAY_TOKEN_B}"
     permissions:
       publish: true
       max_services: 32
@@ -73,7 +84,6 @@ devices:
 
   - id: "dev_3f5kq7m2n4p6r5s2t4v6w7x2y4"
     name: "C-phone"
-    token: "${NETRELAY_TOKEN_C}"
     permissions:
       publish: false
       max_services: 0

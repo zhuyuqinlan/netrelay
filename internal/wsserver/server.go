@@ -153,7 +153,11 @@ func (s *Server) ReloadConfig(path string) error {
 		}
 	}
 	removed := s.reg.ApplyDevices(cfg.Devices, cfg.Server.Limits.MaxServicesPerDevice)
+	s.mu.Lock()
 	s.cfg.Devices = cfg.Devices
+	// 新密码只影响后续连接，已建立的会话保持有效。
+	s.cfg.Server.Password = cfg.Server.Password
+	s.mu.Unlock()
 	for _, sess := range removed {
 		_ = sess.SendControl(protocol.TypeGoodbye, protocol.Goodbye{
 			Code:    4004,
@@ -164,6 +168,13 @@ func (s *Server) ReloadConfig(path string) error {
 	}
 	s.log.Info("wss: configuration reloaded", "devices", len(cfg.Devices), "removed_sessions", len(removed))
 	return nil
+}
+
+// authPassword 在锁内读取当前共享密码，避免与 SIGHUP 重载并发冲突。
+func (s *Server) authPassword() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Server.Password
 }
 
 // Stats 返回管理接口所需的运行状态。
@@ -277,7 +288,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			return handshake.Device{ID: info.ID, Name: info.Name, Token: info.Token}, true
 		},
-		Logger: s.log,
+		Password: s.authPassword(),
+		Logger:   s.log,
 	})
 	if err != nil {
 		s.limiter.Fail(ip)
@@ -286,6 +298,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Success(ip)
+
+	// 未在配置中列出的设备按默认权限自动登记（共享密码/免凭证模式）。
+	s.reg.EnsureDevice(res.DeviceID, res.DeviceName, s.cfg.Server.Limits.MaxServicesPerDevice)
 
 	sess := session.New(wc, session.Config{
 		Side:             session.ServerSide,

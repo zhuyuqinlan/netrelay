@@ -37,6 +37,9 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
+// MarshalYAML 实现 yaml.Marshaler，保证写回配置时仍是 "10s" 形式。
+func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(), nil }
+
 // D 返回 time.Duration。
 func (d Duration) D() time.Duration { return time.Duration(d) }
 
@@ -113,8 +116,10 @@ type LogConfig struct {
 
 // ServerSection 是服务端主配置段。
 type ServerSection struct {
-	Listen           string          `yaml:"listen"`
-	Path             string          `yaml:"path"`
+	Listen string `yaml:"listen"`
+	Path   string `yaml:"path"`
+	// Password 是共享连接密码；为空表示不校验凭证（开放模式）。
+	Password         string          `yaml:"password"`
 	TLS              TLSConfig       `yaml:"tls"`
 	BehindProxy      BehindProxy     `yaml:"behind_proxy"`
 	HandshakeTimeout Duration        `yaml:"handshake_timeout"`
@@ -205,18 +210,12 @@ type Mapping struct {
 // IsEnabled 返回映射是否启用，默认 true。
 func (m Mapping) IsEnabled() bool { return m.Enabled == nil || *m.Enabled }
 
-// IPCConfig 是客户端核心的 IPC 参数。
-type IPCConfig struct {
-	Mode string `yaml:"mode"`
-}
-
 // Client 是客户端完整配置。
 type Client struct {
 	Device   ClientDevice `yaml:"device"`
 	Server   ClientServer `yaml:"server"`
 	Publish  []Publish    `yaml:"publish"`
 	Mappings []Mapping    `yaml:"mappings"`
-	IPC      IPCConfig    `yaml:"ipc"`
 	Log      LogConfig    `yaml:"log"`
 
 	ConfigDir string `yaml:"-"`
@@ -353,9 +352,6 @@ func (c *Server) Validate() error {
 			return fmt.Errorf("config: tls.key_file: %w", err)
 		}
 	}
-	if len(c.Devices) == 0 {
-		return errors.New("config: at least one device is required")
-	}
 	if len(c.Devices) > c.Server.Limits.MaxDevices {
 		return fmt.Errorf("config: %d devices exceed max_devices %d", len(c.Devices), c.Server.Limits.MaxDevices)
 	}
@@ -366,8 +362,11 @@ func (c *Server) Validate() error {
 		if !strings.HasPrefix(d.ID, "dev_") || len(d.ID) < 10 {
 			return fmt.Errorf("config: devices[%d].id is invalid", i)
 		}
-		if _, err := auth.DecodeToken(d.Token); err != nil {
-			return fmt.Errorf("config: devices[%d].token: %w", i, err)
+		// Token 可选：为空表示该设备不需要凭证（除非服务端设置了共享密码）。
+		if strings.TrimSpace(d.Token) != "" {
+			if _, err := auth.DecodeToken(d.Token); err != nil {
+				return fmt.Errorf("config: devices[%d].token: %w", i, err)
+			}
 		}
 		if _, dup := seen[d.ID]; dup {
 			return fmt.Errorf("config: duplicate device id %q", d.ID)
@@ -404,7 +403,6 @@ func DefaultClient() *Client {
 				Jitter:   0.2,
 			},
 		},
-		IPC: IPCConfig{Mode: "stdio"},
 		Log: LogConfig{Level: "info"},
 	}
 }
@@ -427,14 +425,57 @@ func LoadClient(path string) (*Client, error) {
 	return cfg, nil
 }
 
+// SaveClient 校验并原子写入客户端配置（含 token，权限 0600）。
+// 主要用于桌面端首次配置与设置页保存。
+func SaveClient(path string, cfg *Client) error {
+	if cfg == nil {
+		return errors.New("config: nil client config")
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	data, err := yaml.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("config: marshal: %w", err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(abs)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("config: create dir: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".client-*.yaml")
+	if err != nil {
+		return fmt.Errorf("config: write: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return fmt.Errorf("config: chmod: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("config: write: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("config: write: %w", err)
+	}
+	if err := os.Rename(tmpName, abs); err != nil {
+		return fmt.Errorf("config: rename: %w", err)
+	}
+	cfg.ConfigDir = dir
+	return nil
+}
+
 // Validate 校验客户端配置。
 func (c *Client) Validate() error {
 	if !strings.HasPrefix(c.Device.ID, "dev_") {
 		return errors.New("config: device.id is invalid")
 	}
-	if _, err := auth.DecodeToken(c.Device.Token); err != nil {
-		return fmt.Errorf("config: device.token: %w", err)
-	}
+	// Token 可选：为空表示连接无凭证；仅当服务端设置了密码时才需要填写相同密码。
 	u := strings.TrimSpace(c.Server.URL)
 	if !strings.HasPrefix(u, "ws://") && !strings.HasPrefix(u, "wss://") {
 		return errors.New("config: server.url must be ws:// or wss://")
@@ -450,12 +491,6 @@ func (c *Client) Validate() error {
 	}
 	if c.Server.Reconnect.MaxDelay.D() < c.Server.Reconnect.MinDelay.D() {
 		c.Server.Reconnect.MaxDelay = c.Server.Reconnect.MinDelay
-	}
-	switch strings.ToLower(strings.TrimSpace(c.IPC.Mode)) {
-	case "", "stdio":
-		c.IPC.Mode = strings.ToLower(strings.TrimSpace(c.IPC.Mode))
-	default:
-		return errors.New("config: ipc.mode must be empty or \"stdio\"")
 	}
 	names := make(map[string]struct{}, len(c.Publish))
 	for i, p := range c.Publish {

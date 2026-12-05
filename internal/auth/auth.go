@@ -64,22 +64,22 @@ func DecodeToken(token string) ([]byte, error) {
 	return key, nil
 }
 
-// Proof 计算 HMAC-SHA256 证明。
-func Proof(token, deviceID, nonce string, ts int64) (string, error) {
-	key, err := DecodeToken(token)
-	if err != nil {
-		return "", err
-	}
-	mac := hmac.New(sha256.New, key)
+// Key 把任意字符串（Token 或共享密码）派生为 HMAC 密钥。
+func Key(secret string) []byte {
+	sum := sha256.Sum256([]byte(secret))
+	return sum[:]
+}
+
+// Proof 计算 HMAC-SHA256 证明。secret 可为任意字符串：
+// 服务端共享密码或设备 Token 都可以直接作为密钥输入。
+func Proof(secret, deviceID, nonce string, ts int64) string {
+	mac := hmac.New(sha256.New, Key(secret))
 	fmt.Fprintf(mac, "%s\n%s\n%s\n%d", proofPrefix, deviceID, nonce, ts)
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // Verify 以常量时间校验证明。
-func Verify(token, deviceID, nonce, proof string, ts int64) bool {
-	want, err := Proof(token, deviceID, nonce, ts)
-	if err != nil {
-		return false
-	}
+func Verify(secret, deviceID, nonce, proof string, ts int64) bool {
+	want := Proof(secret, deviceID, nonce, ts)
 	return hmac.Equal([]byte(want), []byte(proof))
 }

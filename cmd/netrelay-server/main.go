@@ -46,7 +46,7 @@ func main() {
 
 	var configPath string
 	var showVersion bool
-	flag.StringVar(&configPath, "config", "", "path to server config")
+	flag.StringVar(&configPath, "config", "", "path to server config (default: discover server.yaml)")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
 	if showVersion {
@@ -54,8 +54,9 @@ func main() {
 		fmt.Println(string(b))
 		return
 	}
-	if configPath == "" {
-		fmt.Fprintln(os.Stderr, "usage: netrelay-server -config <server.yaml>")
+	configPath, err := config.FindServerConfig(configPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	cfg, err := config.LoadServer(configPath)
@@ -73,7 +74,11 @@ func main() {
 		log.Error("start failed", "err", err)
 		os.Exit(1)
 	}
-	log.Info("netrelay-server started", "version", version.String("netrelay-server"))
+	authMode := "password"
+	if cfg.Server.Password == "" {
+		authMode = "open"
+	}
+	log.Info("netrelay-server started", "version", version.String("netrelay-server"), "config", configPath, "auth", authMode)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

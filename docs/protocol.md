@@ -184,15 +184,12 @@ Client                                   Server
 
 > 本文出现的 `dev_a`、`dev_b`、`svc_web`、`sess_...` 仅为叙述简写，实际值必须符合上表格式；完整示例见 `dev_bgreabmrhp5yjsi2mfqe3f2giy`。
 
-Token 生成建议：
+连接凭证：
 
-```bash
-# Phase 2 提供的辅助命令（示例）
-netrelay-server gen-token          # 输出 32 字节 base64url
-netrelay-core gen-device           # 输出 device_id + token + YAML 片段
-```
-
-Token 只通过配置文件/环境变量传递，不进入协议、日志或 IPC 的明文返回。
+- 服务端在配置文件的 `server.password` 设置共享密码；留空表示不校验凭证。
+- 客户端把同一密码填入“连接凭证”（可选）；未设置密码时留空即可。
+- 密码只用于派生 HMAC 密钥，不进入协议、日志或 IPC 的明文返回。
+- `gen-device` 仍可生成 `device_id`；旧版按设备 Token 校验仍兼容（未设置 server.password 且设备配置了 Token 时生效）。
 
 ### 3.2 REGISTER
 
@@ -211,7 +208,7 @@ Token 只通过配置文件/环境变量传递，不进入协议、日志或 IPC
 |---|---|---|---|
 | `proto` | int | 是 | 客户端最高协议版本 |
 | `min_proto` | int | 是 | 客户端最低可接受版本 |
-| `device_id` | string | 是 | 客户端持久化的设备 ID；必须在服务端配置中存在 |
+| `device_id` | string | 是 | 客户端持久化的设备 ID；未在服务端配置中列出的会自动登记 |
 | `device_name` | string | 否 | 展示名；长度 ≤ 64；服务端以配置为准，可覆盖 |
 | `client_version` | string | 是 | 应用版本，仅用于展示/日志 |
 | `capabilities` | string[] | 否 | 能力声明，未知值忽略 |
@@ -219,7 +216,9 @@ Token 只通过配置文件/环境变量传递，不进入协议、日志或 IPC
 服务端行为：
 
 - 版本无交集 → `ERROR(UNSUPPORTED_VERSION)`，关闭（4001）。
-- `device_id` 不在配置中 → `ERROR(UNAUTHORIZED)`，关闭（4000）；日志记录来源 IP 与 device_id，不记录 Token。
+- 服务端未设置共享密码且该设备未配置 Token → 免凭证模式，直接进入 `AUTH_OK`。
+- 服务端设置了共享密码 → 所有客户端必须提交相同密码的 proof，否则 `ERROR(UNAUTHORIZED)`，关闭（4000）。
+- 日志记录来源 IP 与 device_id，不记录密码/Token。
 - 设备已有活跃会话：
   - `allow_takeover: true`（默认）→ 旧会话收 `GOODBYE(TAKEOVER)`，旧流全部 RST，新会话继续。
   - `false` → 新会话 `ERROR(LIMIT_EXCEEDED)`，关闭。
@@ -255,13 +254,15 @@ Token 只通过配置文件/环境变量传递，不进入协议、日志或 IPC
 Proof 计算：
 
 ```text
-key   = base64url_decode(device_token)
+key   = SHA-256(服务端共享密码 或 设备 Token)
 msg   = "netrelay-auth-v1\n" + device_id + "\n" + nonce + "\n" + ts
 proof = base64url(HMAC-SHA256(key, msg))
 ```
 
+免凭证模式下（服务端未设置密码且设备未配置 Token）服务端不校验 proof。
+
 - `ts` 使用 CHALLENGE 中的值，不要求客户端时钟准确。
-- 服务端校验：device_id 与 REGISTER 一致、nonce 一致且未过期、常量时间比较 proof。
+- 服务端校验：device_id 与 REGISTER 一致、nonce 一致且未过期；无密码时跳过 proof 校验，有密码时常量时间比较 proof。
 - Nonce 一次性使用；失败后必须重新 `REGISTER` 获取新 nonce。
 - 不记录 token、proof、完整 AUTH 帧。
 

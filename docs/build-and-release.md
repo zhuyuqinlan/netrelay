@@ -303,13 +303,13 @@ desktop/src-tauri/binaries/netrelay-core-aarch64-apple-darwin
 {
   "bundle": {
     "externalBin": ["binaries/netrelay-core"],
-    "targets": ["nsis", "msi", "appimage", "deb", "dmg"],
+    "targets": ["nsis", "msi", "appimage", "deb", "rpm", "dmg"],
     "identifier": "top.zhuyuqinlan.netrelay"
   }
 }
 ```
 
-Windows 建议 NSIS 作为默认（体积小、无需 WiX）；MSI 可选。Linux 发 AppImage + deb；macOS 发 dmg（未签名时标注）。
+Windows 建议 NSIS 作为默认（体积小、无需 WiX）；MSI 可选。Linux 发 AppImage + deb + rpm；macOS 发 dmg（未签名时标注）。
 
 Linux 编译 Tauri 需要 WebKitGTK/GTK 开发库。Fedora：
 
@@ -338,6 +338,7 @@ netrelay-core-<version>-<os>-<arch>.zip
 netrelay-client-<version>-windows-<arch>-setup.exe
 netrelay-client-<version>-linux-<arch>.AppImage
 netrelay-client-<version>-linux-<arch>.deb
+netrelay-client-<version>-linux-<arch>.rpm
 netrelay-client-<version>-macos-<arch>.dmg
 SHA256SUMS
 ```
@@ -494,7 +495,7 @@ ci (uses .github/workflows/ci.yml)
 |---|---|---|
 | server | ubuntu-latest | `netrelay-server-<v>-linux-{amd64,arm64}.tar.gz` |
 | core | ubuntu-latest | `netrelay-core-<v>-{linux,windows,darwin}-<arch>.zip` |
-| tauri-linux | ubuntu-22.04 | AppImage、deb |
+| tauri-linux | ubuntu-22.04 | AppImage、deb、rpm |
 | tauri-windows | windows-latest | NSIS `.exe`、可选 MSI |
 | tauri-macos | macos-14 | `.dmg`（未签名，`continue-on-error: true`） |
 
@@ -511,7 +512,7 @@ macOS 说明：
 pnpm --dir desktop install --frozen-lockfile
 rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu || true
 ./scripts/build-sidecar.sh
-pnpm --dir desktop tauri build --bundles appimage,deb
+pnpm --dir desktop tauri build --bundles appimage,deb,rpm
 
 # Windows
 pnpm --dir desktop install --frozen-lockfile
@@ -612,10 +613,10 @@ ufw enable
 ```nginx
 server {
     listen 32920 ssl;
-    server_name play.zhuyuqinlan.top;
+    server_name relay.example.com;
 
-    ssl_certificate     /etc/letsencrypt/live/play.zhuyuqinlan.top/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/play.zhuyuqinlan.top/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/relay.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/relay.example.com/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
 
     location /znet {

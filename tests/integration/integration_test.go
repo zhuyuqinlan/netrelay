@@ -243,19 +243,41 @@ func TestRelayEndToEnd(t *testing.T) {
 	}
 }
 
-func TestBadTokenCannotConnect(t *testing.T) {
-	devA, _ := newDevice(t)
-	_, bad := newDevice(t)
-	f := startServer(t, devA)
+func TestWrongPasswordCannotConnect(t *testing.T) {
+	devA, cliA := newDevice(t)
+	f := startServerWith(t, func(cfg *config.Server) { cfg.Server.Password = "correct-password" }, devA)
 	defer f.close(t)
 
-	cfg := clientConfig(bad, f.url)
+	// 客户端使用错误的凭证（cliA.Token 不是服务端密码）。
+	cfg := clientConfig(cliA, f.url)
 	core := f.addClient(t, cfg)
 	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
 	defer cancel()
 	if err := core.WaitReady(ctx); err == nil {
-		t.Fatal("bad token unexpectedly became ready")
+		t.Fatal("wrong password unexpectedly became ready")
 	}
+}
+
+func TestSharedPasswordAuth(t *testing.T) {
+	devA, cliA := newDevice(t)
+	f := startServerWith(t, func(cfg *config.Server) { cfg.Server.Password = "s3cret-pass" }, devA)
+	defer f.close(t)
+
+	cliA.Token = "s3cret-pass"
+	core := f.addClient(t, clientConfig(cliA, f.url))
+	waitReady(t, core)
+}
+
+func TestOpenModeWithoutCredential(t *testing.T) {
+	devA, cliA := newDevice(t)
+	// 服务端未设置密码且设备未配置 token：无需凭证即可连接。
+	devA.Token = ""
+	cliA.Token = ""
+	f := startServer(t, devA)
+	defer f.close(t)
+
+	core := f.addClient(t, clientConfig(cliA, f.url))
+	waitReady(t, core)
 }
 
 func TestServiceNotVisibleToUnauthorizedDevice(t *testing.T) {

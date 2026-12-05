@@ -15,13 +15,18 @@ coverage.*
 
 # Node / 前端
 node_modules/
-desktop/dist/
+desktop/frontend/dist/
+desktop/.task/
+desktop/bin/
+desktop/build/linux/appimage/
+desktop/build/linux/netrelay-client.desktop
+desktop/build/linux/desktop
+desktop/build/android/.gradle/
+desktop/build/android/build/
+desktop/build/android/app/build/
+desktop/build/android/local.properties
+desktop/build/ios/build/
 *.tsbuildinfo
-
-# Rust
-target/
-desktop/src-tauri/binaries/
-desktop/src-tauri/gen/
 
 # 编辑器 / 系统
 .DS_Store
