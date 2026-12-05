@@ -34,12 +34,14 @@ func newDevice(t *testing.T) (config.ServerDevice, config.ClientDevice) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return config.ServerDevice{
+	server := config.ServerDevice{
 		ID: id, Name: id, Token: token,
 		Permissions: config.Permissions{AllowedOwners: []string{"*"}},
-	}, config.ClientDevice{
+	}
+	client := config.ClientDevice{
 		ID: id, Name: id, Token: token,
 	}
+	return server, client
 }
 
 func serverConfig(devices ...config.ServerDevice) *config.Server {
