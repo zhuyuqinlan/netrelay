@@ -10,7 +10,7 @@
 - **认证**：设备 ID + Token，HMAC 挑战应答，Token 不落日志。
 - **可控访问**：服务支持 `public` / `allowlist` / `private` 三种访问级别。
 - **健壮性**：每流信用窗口、半关闭（DATA/FIN 有序）、空闲流回收、指数退避重连、断线重连后映射恢复、SIGHUP 热重载证书与设备配置。
-- **桌面端**：Vue 3 界面 + Rust sidecar 桥 + Tauri 2；Go 核心以 `--ipc stdio` 运行，stdout 只输出 NDJSON JSON-RPC 2.0。
+- **桌面端**：Vue 3 界面 + Rust sidecar 桥 + Tauri 2；Go 核心以 `--ipc stdio` 运行，stdout 只输出 NDJSON JSON-RPC 2.0。紧凑窗口（默认 420×640）并支持系统托盘，关闭窗口时隐藏到托盘而不中断核心。
 
 ## 目录
 
@@ -64,6 +64,22 @@ pnpm --dir desktop install
 make desktop-dev     # 开发模式
 make build-desktop   # 打包安装包
 ```
+
+窗口默认 420×640，可自由缩放。点击关闭按钮会隐藏到系统托盘；托盘左键显示窗口，右键菜单可显示主窗口、重启核心或彻底退出。
+
+## CI / 发布
+
+GitHub Actions 位于 `.github/workflows/`：
+
+- `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Tauri（含托盘）编译检查；也可被发布流程复用。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端/客户端核心发行包与 Linux、Windows（macOS 可选）桌面安装包，校验后创建或更新 GitHub Release。
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+本地可用 `make release` 生成归档与 `SHA256SUMS`，用 `make verify` 校验产物。
 
 ## 验证
 

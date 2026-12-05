@@ -6,9 +6,11 @@ Vue 3 + Vite 前端，Tauri 2 外壳，Go 核心作为 sidecar 以 `--ipc stdio`
 
 ```text
 src/                 Vue 界面（页面、组件、mock、API 封装）
-src-tauri/           Tauri 外壳：启动核心、命令转发、事件桥接
+src-tauri/           Tauri 外壳：启动核心、命令转发、事件桥接、系统托盘
 bridge/              纯 Rust stdio 桥（crate netrelay-bridge，可独立测试）
 ```
+
+窗口默认 420×640（最小 360×480），适配小窗口工具形态。关闭按钮只隐藏窗口，核心继续运行；托盘左键显示窗口，托盘菜单提供显示主窗口、重启核心、退出。
 
 ## 数据流
 

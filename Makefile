@@ -12,7 +12,7 @@ GOOS        ?= $(shell go env GOOS)
 GOARCH      ?= $(shell go env GOARCH)
 EXE         := $(if $(filter windows,$(GOOS)),.exe,)
 
-.PHONY: help build build-server build-client build-all test test-integration test-soak lint clean version verify check-single-port check-ipc test-bridge build-ui build-sidecar desktop-dev build-desktop
+.PHONY: help build build-server build-client build-all test test-integration test-soak lint clean version release verify check-single-port check-ipc test-bridge build-ui build-sidecar desktop-dev build-desktop
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -49,6 +49,9 @@ clean: ## 删除构建产物
 version: ## 打印版本信息
 	@printf 'version=%s\ncommit=%s\nbuild_time=%s\ngo=%s/%s\n' \
 	  "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" "$(GOOS)" "$(GOARCH)"
+
+release: ## 生成本地 Go 发行包 + SHA256SUMS
+	./scripts/release-go.sh "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)"
 
 verify: ## 校验 dist/bin 产物
 	./scripts/verify-artifacts.sh "$(DIST)" "$(VERSION)"

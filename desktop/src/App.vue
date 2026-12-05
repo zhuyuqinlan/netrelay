@@ -66,7 +66,7 @@ async function onRestart(): Promise<void> {
         </button>
       </nav>
 
-      <div class="sidebar-foot">桌面客户端 · v0.1.0</div>
+      <div class="sidebar-foot">桌面客户端 · v0.2.0</div>
     </aside>
 
     <header class="topbar">

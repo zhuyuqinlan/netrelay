@@ -10,6 +10,8 @@ use std::time::Duration;
 use netrelay_bridge::{Bridge, Event};
 use serde::Serialize;
 use serde_json::Value;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 /// 应用全局状态。
@@ -129,6 +131,76 @@ fn spawn_core(app: &AppHandle, config: &Option<PathBuf>) -> Result<Bridge, Strin
     Ok(bridge)
 }
 
+/// 显示并聚焦主窗口。
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// 同步重启核心，供命令与托盘菜单复用。
+fn restart_core_sync(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let bridge = Arc::clone(&state.bridge);
+    let config = state.config.clone();
+    let old = bridge
+        .lock()
+        .map_err(|_| "核心状态锁损坏".to_string())?
+        .take();
+    if let Some(old) = old {
+        let _ = old.shutdown(Duration::from_secs(3));
+    }
+    let fresh = spawn_core(app, &config)?;
+    *bridge
+        .lock()
+        .map_err(|_| "核心状态锁损坏".to_string())? = Some(fresh);
+    Ok(())
+}
+
+/// 创建托盘图标与菜单：左键显示窗口，菜单可重启核心或彻底退出。
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+    let restart = MenuItem::with_id(app, "restart", "重启核心", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &restart, &quit])?;
+
+    let mut builder = TrayIconBuilder::new()
+        .tooltip("NetRelay")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_main_window(app),
+            "restart" => {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(err) = restart_core_sync(&app) {
+                        eprintln!("托盘重启核心失败: {err}");
+                        let _ = app.emit("core://event", CoreEvent::Exited { code: None });
+                    }
+                });
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
 /// 通用 JSON-RPC 请求。
 #[tauri::command]
 async fn core_request(
@@ -151,20 +223,10 @@ async fn core_request(
 
 /// 重启核心进程。
 #[tauri::command]
-async fn core_restart(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    let bridge = Arc::clone(&state.bridge);
-    let config = state.config.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let old = bridge.lock().map_err(|_| "核心状态锁损坏".to_string())?.take();
-        if let Some(old) = old {
-            let _ = old.shutdown(Duration::from_secs(3));
-        }
-        let fresh = spawn_core(&app, &config)?;
-        *bridge.lock().map_err(|_| "核心状态锁损坏".to_string())? = Some(fresh);
-        Ok::<(), String>(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+async fn core_restart(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || restart_core_sync(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// 核心是否仍在运行。
@@ -223,7 +285,15 @@ fn main() {
                     let _ = handle.emit("core://event", CoreEvent::Exited { code: None });
                 }
             }
+            setup_tray(app)?;
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // 点击窗口关闭按钮时隐藏到托盘，避免误退出导致连接中断。
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .build(tauri::generate_context!())
         .expect("构建 Tauri 应用失败")

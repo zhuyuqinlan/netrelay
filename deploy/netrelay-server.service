@@ -1,0 +1,24 @@
+[Unit]
+Description=NetRelay Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=netrelay
+Group=netrelay
+ExecStart=/usr/sbin/netrelay-server -config /etc/netrelay/server.yaml
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/run/netrelay
+AmbientCapabilities=
+CapabilityBoundingSet=
+EnvironmentFile=-/etc/netrelay/server.env
+
+[Install]
+WantedBy=multi-user.target
