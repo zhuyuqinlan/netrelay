@@ -37,6 +37,12 @@ func resolveConfigPath() (string, bool) {
 			filepath.Join(cwd, "configs", "client.yaml"),
 		)
 	}
+	// 首次保存会写入用户配置目录；启动时必须同样查找，否则无法自动重连。
+	userPath := ""
+	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
+		userPath = filepath.Join(dir, "netrelay", "client.yaml")
+		candidates = append(candidates, userPath)
+	}
 	for _, p := range candidates {
 		if _, err := os.Stat(p); err == nil {
 			return p, true
@@ -44,8 +50,8 @@ func resolveConfigPath() (string, bool) {
 	}
 
 	// 没有现成配置时，优先写到用户配置目录，避免安装目录不可写。
-	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
-		return filepath.Join(dir, "netrelay", "client.yaml"), false
+	if userPath != "" {
+		return userPath, false
 	}
 	if len(candidates) > 0 {
 		return candidates[0], false

@@ -125,6 +125,25 @@ mappings:
 	}
 }
 
+func TestNormalizeServerURL(t *testing.T) {
+	cases := map[string]string{
+		"":                                 "",
+		"example.com":                      "wss://example.com:32920/znet",
+		"example.com:443":                  "wss://example.com:443/znet",
+		"example.com/znet":                 "wss://example.com:32920/znet",
+		"https://example.com":              "wss://example.com/znet",
+		"wss://example.com":                "wss://example.com/znet",
+		"wss://example.com:32920/znet":     "wss://example.com:32920/znet",
+		"wss://example.com:32920":          "wss://example.com:32920/znet",
+		"ws://127.0.0.1:32920/custom-path": "ws://127.0.0.1:32920/custom-path",
+	}
+	for in, want := range cases {
+		if got := NormalizeServerURL(in); got != want {
+			t.Errorf("NormalizeServerURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // TestPublishJSONMatchesFrontend 锁定暴露给前端的字段名，避免 yaml 标签导致 JSON 变成大写。
 func TestPublishJSONMatchesFrontend(t *testing.T) {
 	b, err := json.Marshal(Publish{Name: "web", Target: "127.0.0.1:8080"})

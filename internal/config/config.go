@@ -9,6 +9,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +21,9 @@ import (
 
 	"github.com/zhuyuqinlan/netrelay/internal/protocol"
 )
+
+// DefaultServerPort 是服务端默认监听的 TCP 端口，也是客户端简写补全时使用的端口。
+const DefaultServerPort = "32920"
 
 // Duration 支持 "10s"、"1m" 等 YAML 字符串。
 type Duration time.Duration
@@ -256,7 +261,7 @@ func DefaultServer() *Server {
 	limits := protocol.DefaultLimits()
 	return &Server{
 		Server: ServerSection{
-			Listen:           "0.0.0.0:32920",
+			Listen:           "0.0.0.0:" + DefaultServerPort,
 			Path:             "/znet",
 			TLS:              TLSConfig{MinVersion: "1.2"},
 			HandshakeTimeout: Duration(10 * time.Second),
@@ -345,6 +350,53 @@ func (c *Server) Validate() error {
 	return nil
 }
 
+// NormalizeServerURL 把用户输入的服务器地址补全成标准 wss/ws 地址。
+//
+// 接受三种写法：
+//   - 完整地址：wss://host:32920/znet（原样保留）
+//   - 省略路径：wss://host:32920 → 补 /znet
+//   - 省略协议：host 或 host:32920 → 补 wss:// 与默认端口 32920、/znet
+//
+// 服务端默认只监听一个 TLS 端口并挂在 /znet 路径下，因此简写按该默认值补全。
+func NormalizeServerURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	explicitScheme := strings.HasPrefix(s, "ws://") || strings.HasPrefix(s, "wss://") ||
+		strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+	switch {
+	case strings.HasPrefix(s, "https://"):
+		s = "wss://" + strings.TrimPrefix(s, "https://")
+	case strings.HasPrefix(s, "http://"):
+		s = "ws://" + strings.TrimPrefix(s, "http://")
+	case !explicitScheme:
+		s = "wss://" + s
+	}
+
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return s
+	}
+	if !explicitScheme && u.Port() == "" {
+		u.Host = net.JoinHostPort(u.Hostname(), DefaultServerPort)
+	}
+	if u.Path == "" || u.Path == "/" {
+		u.Path = "/znet"
+	}
+	return u.String()
+}
+
+// DefaultDeviceName 返回适合作为设备名称的本机主机名。
+// 取不到主机名时返回空字符串，由调用方决定回退值。
+func DefaultDeviceName() string {
+	name, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(name)
+}
+
 // DefaultClient 返回带默认值的客户端配置。
 func DefaultClient() *Client {
 	return &Client{
@@ -426,6 +478,7 @@ func SaveClient(path string, cfg *Client) error {
 
 // Validate 校验客户端配置。
 func (c *Client) Validate() error {
+	c.Server.URL = NormalizeServerURL(c.Server.URL)
 	if strings.TrimSpace(c.Device.Name) == "" {
 		return errors.New("config: device.name is required")
 	}
