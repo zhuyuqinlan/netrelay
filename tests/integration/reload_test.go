@@ -68,6 +68,9 @@ server:
 	_, cliOld := newDevice(t)
 	cfgOld := clientConfig(cliOld, url)
 	cfgOld.Server.Password = "one"
+	// 只探测一次：默认 50ms 重连会在 800ms 内累计 5 次认证失败，
+	// 触发服务端"同 IP 封禁 60s"，把后面使用新密码的连接一起挡掉。
+	cfgOld.Server.Reconnect.MinDelay = config.Duration(5 * time.Second)
 	oldCore := clientcore.New(cfgOld, quiet())
 	if err := oldCore.Start(ctx); err != nil {
 		t.Fatal(err)
