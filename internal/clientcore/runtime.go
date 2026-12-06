@@ -103,7 +103,8 @@ func (c *Core) Services() []protocol.ServiceInfo {
 // Devices 返回最近一次设备列表快照。
 func (c *Core) Devices() []protocol.DeviceInfo {
 	c.mu.RLock()
-	out := append([]protocol.DeviceInfo(nil), c.devices...)
+	out := make([]protocol.DeviceInfo, 0, len(c.devices))
+	out = append(out, c.devices...)
 	c.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].DeviceID < out[j].DeviceID })
 	return out
@@ -133,6 +134,7 @@ func (c *Core) RefreshDevices(ctx context.Context) error {
 			Offset: offset,
 			Limit:  200,
 		}); err != nil {
+			c.discardCall(id)
 			return err
 		}
 		res, err := c.await(ctx, sess, id, ch)
@@ -322,6 +324,7 @@ func (c *Core) Publish(ctx context.Context, p config.Publish) error {
 		Description: p.Description,
 	}
 	if err := sess.SendControl(protocol.TypeServicePublish, req); err != nil {
+		c.discardCall(id)
 		return err
 	}
 	res, err := c.await(ctx, sess, id, ch)
@@ -362,6 +365,7 @@ func (c *Core) Unpublish(ctx context.Context, name string) error {
 		ReqID:     id,
 		ServiceID: serviceID,
 	}); err != nil {
+		c.discardCall(id)
 		return err
 	}
 	if _, err := c.await(ctx, sess, id, ch); err != nil {
@@ -407,6 +411,28 @@ func (c *Core) removePublishConfigLocked(name string) {
 		out = append(out, p)
 	}
 	c.cfg.Publish = out
+}
+
+// ConfigSnapshot 返回当前运行时配置的安全副本（含运行期新增的发布与映射）。
+// 调用方可以序列化或写盘，不会与核心内部修改产生数据竞争。
+func (c *Core) ConfigSnapshot() config.Client {
+	c.pubMu.RLock()
+	published := append([]config.Publish(nil), c.cfg.Publish...)
+	c.pubMu.RUnlock()
+
+	c.mapMu.Lock()
+	mappings := append([]config.Mapping(nil), c.cfg.Mappings...)
+	c.mapMu.Unlock()
+
+	cfg := config.Client{
+		Device:    c.cfg.Device,
+		Server:    c.cfg.Server,
+		Log:       c.cfg.Log,
+		ConfigDir: c.cfg.ConfigDir,
+		Publish:   published,
+		Mappings:  mappings,
+	}
+	return cfg
 }
 
 // touchConnected 记录连接建立时间。

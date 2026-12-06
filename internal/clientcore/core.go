@@ -273,7 +273,7 @@ func (c *Core) connectAndServe(ctx context.Context) error {
 	c.mu.Lock()
 	c.deviceID = res.DeviceID
 	c.mu.Unlock()
-	c.setSession(sess, nil)
+	c.setSession(sess)
 	c.touchConnected(time.Now())
 	c.log.Info("client: connected", "session", res.SessionID)
 
@@ -308,7 +308,7 @@ func (c *Core) connectAndServe(ctx context.Context) error {
 	return sess.Err()
 }
 
-func (c *Core) setSession(sess *session.Session, err error) {
+func (c *Core) setSession(sess *session.Session) {
 	c.mu.Lock()
 	c.sess = sess
 	c.mu.Unlock()
@@ -379,6 +379,13 @@ func (c *Core) newCall() (uint64, chan rpcResult) {
 	return id, ch
 }
 
+// discardCall 在请求未能进入 await 时清理 pending，避免发送失败后条目泄漏。
+func (c *Core) discardCall(id uint64) {
+	c.rpcMu.Lock()
+	delete(c.pending, id)
+	c.rpcMu.Unlock()
+}
+
 func (c *Core) await(ctx context.Context, sess *session.Session, id uint64, ch chan rpcResult) (rpcResult, error) {
 	select {
 	case r := <-ch:
@@ -418,6 +425,7 @@ func (c *Core) publishAll(ctx context.Context, sess *session.Session) error {
 			Description: p.Description,
 		}
 		if err := sess.SendControl(protocol.TypeServicePublish, req); err != nil {
+			c.discardCall(id)
 			return err
 		}
 		res, err := c.await(ctx, sess, id, ch)
@@ -425,6 +433,10 @@ func (c *Core) publishAll(ctx context.Context, sess *session.Session) error {
 			if firstErr == nil {
 				firstErr = err
 			}
+			// 发布失败时清掉上一会话遗留的 service ID，避免 Unpublish 使用失效 ID。
+			c.pubMu.Lock()
+			delete(c.serviceID, p.Name)
+			c.pubMu.Unlock()
 			c.log.Warn("client: publish failed", "service", p.Name, "err", err)
 			continue
 		}
@@ -452,6 +464,7 @@ func (c *Core) refreshServices(ctx context.Context, sess *session.Session) error
 			Limit:       200,
 			IncludeSelf: true,
 		}); err != nil {
+			c.discardCall(id)
 			return err
 		}
 		res, err := c.await(ctx, sess, id, ch)
