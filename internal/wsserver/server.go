@@ -43,7 +43,9 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[*session.Session]struct{}
 	ipConns  map[string]int
-	closed   bool
+	// handshakes 记录仍处于握手阶段的连接，便于 Close 及时中止。
+	handshakes map[*wsconn.Conn]struct{}
+	closed     bool
 
 	limiter *failLimiter
 }
@@ -56,14 +58,15 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	reg := registry.New()
 	h := relay.New(reg, int64(cfg.Server.Limits.MaxStreamsGlobal), log)
 	return &Server{
-		cfg:      cfg,
-		reg:      reg,
-		relay:    h,
-		log:      log,
-		errCh:    make(chan error, 1),
-		sessions: make(map[*session.Session]struct{}),
-		ipConns:  make(map[string]int),
-		limiter:  newFailLimiter(cfg.Server.Auth.MaxFailuresPerIP, cfg.Server.Auth.BanDuration.D()),
+		cfg:        cfg,
+		reg:        reg,
+		relay:      h,
+		log:        log,
+		errCh:      make(chan error, 1),
+		sessions:   make(map[*session.Session]struct{}),
+		ipConns:    make(map[string]int),
+		handshakes: make(map[*wsconn.Conn]struct{}),
+		limiter:    newFailLimiter(cfg.Server.Auth.MaxFailuresPerIP, cfg.Server.Auth.BanDuration.D()),
 	}, nil
 }
 
@@ -209,7 +212,16 @@ func (s *Server) Close(ctx context.Context) error {
 	for sess := range s.sessions {
 		list = append(list, sess)
 	}
+	hs := make([]*wsconn.Conn, 0, len(s.handshakes))
+	for c := range s.handshakes {
+		hs = append(hs, c)
+	}
 	s.mu.Unlock()
+
+	// 先中止仍在握手的连接，避免 http.Server.Shutdown 等待读超时。
+	for _, c := range hs {
+		_ = c.Close()
+	}
 
 	if adminSrv != nil {
 		if err := adminSrv.Close(ctx); err != nil {
@@ -277,6 +289,16 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	wc := wsconn.Wrap(conn)
 	wc.SetReadLimit(protocol.MaxMessageSize)
 
+	// 握手阶段也纳入关闭管理：Close 时主动断开，避免 Shutdown 被慢握手拖住。
+	s.mu.Lock()
+	s.handshakes[wc] = struct{}{}
+	s.mu.Unlock()
+	removeHandshake := func() {
+		s.mu.Lock()
+		delete(s.handshakes, wc)
+		s.mu.Unlock()
+	}
+
 	limits := s.cfg.Server.Limits.ToProtocol()
 	limits.HeartbeatIntervalMS = int(s.cfg.Server.Heartbeat.Interval.D() / time.Millisecond)
 	res, err := handshake.Server(r.Context(), wc, handshake.ServerConfig{
@@ -287,6 +309,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		Password:          s.authPassword(),
 		Logger:            s.log,
 	})
+	removeHandshake()
 	if err != nil {
 		s.limiter.Fail(ip)
 		s.log.Warn("wss: handshake failed", "remote", ip, "err", err)
@@ -294,21 +317,6 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Success(ip)
-
-	// 同名设备接管不占用新的设备名额。
-	if max := s.cfg.Server.Limits.MaxDevices; max > 0 {
-		if _, sameName := s.reg.IDByName(res.DeviceName); !sameName {
-			if s.reg.Counts().OnlineDevices >= max {
-				_ = wc.WriteControlFrame(protocol.TypeError, protocol.Error{
-					Code:    int(protocol.CodeLimitExceeded),
-					Message: "server device limit reached",
-					Fatal:   true,
-				})
-				wc.Close()
-				return
-			}
-		}
-	}
 
 	sess := session.New(wc, session.Config{
 		Side:             session.ServerSide,
@@ -322,11 +330,17 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	sess.SetControlHandler(s.relay.HandleControl)
 	sess.SetOpenHandler(s.relay.HandleOpen)
 
-	old, err := s.reg.Register(res.DeviceID, res.DeviceName, sess, s.cfg.Server.Limits.MaxServicesPerDevice, s.cfg.Server.AllowTakeover)
+	old, err := s.reg.Register(res.DeviceID, res.DeviceName, sess, s.cfg.Server.Limits.MaxServicesPerDevice, s.cfg.Server.Limits.MaxDevices, s.cfg.Server.AllowTakeover)
 	if err != nil {
+		code := int(protocol.CodeConflict)
+		msg := "device name already connected"
+		if errors.Is(err, registry.ErrDeviceLimit) {
+			code = int(protocol.CodeLimitExceeded)
+			msg = "server device limit reached"
+		}
 		_ = wc.WriteControlFrame(protocol.TypeError, protocol.Error{
-			Code:    int(protocol.CodeConflict),
-			Message: "device name already connected",
+			Code:    code,
+			Message: msg,
 			Fatal:   true,
 		})
 		wc.Close()
@@ -457,10 +471,11 @@ type failEntry struct {
 }
 
 type failLimiter struct {
-	mu      sync.Mutex
-	max     int
-	ban     time.Duration
-	entries map[string]*failEntry
+	mu        sync.Mutex
+	max       int
+	ban       time.Duration
+	entries   map[string]*failEntry
+	lastSweep time.Time
 }
 
 func newFailLimiter(max int, ban time.Duration) *failLimiter {
@@ -470,7 +485,7 @@ func newFailLimiter(max int, ban time.Duration) *failLimiter {
 	if ban <= 0 {
 		ban = time.Minute
 	}
-	return &failLimiter{max: max, ban: ban, entries: make(map[string]*failEntry)}
+	return &failLimiter{max: max, ban: ban, entries: make(map[string]*failEntry), lastSweep: time.Now()}
 }
 
 func (l *failLimiter) Allow(ip string) bool {
@@ -494,6 +509,15 @@ func (l *failLimiter) Fail(ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	// 定期回收已过期的条目，避免大量一次性失败 IP 让 map 无限增长。
+	if now.Sub(l.lastSweep) > time.Minute {
+		for k, e := range l.entries {
+			if now.After(e.bannedUntil) && now.Sub(e.windowStart) > time.Minute {
+				delete(l.entries, k)
+			}
+		}
+		l.lastSweep = now
+	}
 	e, ok := l.entries[ip]
 	if !ok || now.Sub(e.windowStart) > time.Minute {
 		e = &failEntry{windowStart: now}

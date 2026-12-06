@@ -37,6 +37,7 @@ func New(reg *registry.Registry, maxOpen int64, log *slog.Logger) *Handler {
 
 // HandleControl 实现 session.ControlHandler。
 func (h *Handler) HandleControl(s *session.Session, t protocol.Type, payload []byte) {
+	h.reg.Touch(s.DeviceID())
 	switch t {
 	case protocol.TypeServicePublish:
 		h.publish(s, payload)
@@ -181,6 +182,7 @@ func (h *Handler) error(s *session.Session, reqID uint64, code protocol.ErrorCod
 
 // HandleOpen 实现 session.OpenHandler。
 func (h *Handler) HandleOpen(s *session.Session, inbound *session.Stream, open protocol.OpenStream) {
+	h.reg.Touch(s.DeviceID())
 	if open.ServiceID == "" {
 		h.reject(inbound, protocol.CodeBadRequest, "service_id is required")
 		return

@@ -1,14 +1,19 @@
 package wsserver
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
 
 	"github.com/zhuyuqinlan/netrelay/internal/config"
+	"github.com/zhuyuqinlan/netrelay/internal/protocol"
 )
 
 func newHintTestServer(t *testing.T) *Server {
@@ -48,6 +53,34 @@ func TestPlainHTTPReturnsWebSocketHint(t *testing.T) {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("body missing %q: %s", want, body)
 		}
+	}
+}
+
+// Close 应中止仍停留在握手阶段的连接，而不是等到读超时。
+func TestCloseAbortsHandshake(t *testing.T) {
+	s := newHintTestServer(t)
+	ts := httptest.NewServer(http.HandlerFunc(s.handleWS))
+	defer ts.Close()
+
+	u := "ws" + strings.TrimPrefix(ts.URL, "http") + "/znet"
+	dialer := websocket.Dialer{Subprotocols: []string{protocol.SubProtocol}}
+	conn, _, err := dialer.Dial(u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	// 不发送 REGISTER，服务端会停在握手读阶段。
+	time.Sleep(100 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := s.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Close 耗时 %v，握手连接未被及时中止", elapsed)
 	}
 }
 

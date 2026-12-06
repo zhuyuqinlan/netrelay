@@ -45,6 +45,28 @@ type Result struct {
 
 const writeTimeout = 10 * time.Second
 
+// watchCancel 在 ctx 取消时关闭连接，确保进行中的握手能被及时中止。
+// 返回的 stop 必须调用，以保证监听协程在握手结束后退出。
+func watchCancel(ctx context.Context, c *wsconn.Conn) (stop func()) {
+	if ctx == nil || ctx.Done() == nil {
+		return func() {}
+	}
+	done := make(chan struct{})
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		select {
+		case <-ctx.Done():
+			_ = c.Close()
+		case <-done:
+		}
+	}()
+	return func() {
+		close(done)
+		<-exited
+	}
+}
+
 func writeControl(c *wsconn.Conn, t protocol.Type, v any) error {
 	_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
 	return c.WriteControlFrame(t, v)
@@ -70,6 +92,8 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 	if cfg.ChallengeTTL <= 0 {
 		cfg.ChallengeTTL = 30 * time.Second
 	}
+	stop := watchCancel(ctx, c)
+	defer stop()
 
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	f, err := c.ReadFrame()
@@ -178,6 +202,8 @@ func Client(ctx context.Context, c *wsconn.Conn, cfg ClientConfig) (*Result, err
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 15 * time.Second
 	}
+	stop := watchCancel(ctx, c)
+	defer stop()
 	if err := writeControl(c, protocol.TypeRegister, protocol.Register{
 		Proto:         int(protocol.Version),
 		MinProto:      int(protocol.Version),

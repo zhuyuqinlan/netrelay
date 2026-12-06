@@ -150,6 +150,13 @@ func (st *Stream) armOpenTimeout() {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
+	// 与 Accept/Reject/handleFrame 读取 openTimer 使用同一把锁，
+	// 避免入站流并发 RST 时出现数据竞争；若流已被处理则不再布置定时器。
+	st.mu.Lock()
+	if st.state != stateOpening {
+		st.mu.Unlock()
+		return
+	}
 	st.openTimer = time.AfterFunc(timeout, func() {
 		st.mu.Lock()
 		opening := st.state == stateOpening
@@ -158,6 +165,7 @@ func (st *Stream) armOpenTimeout() {
 			_ = st.Reject(protocol.CodeTimeout, "open timeout")
 		}
 	})
+	st.mu.Unlock()
 }
 
 func (st *Stream) handleFrame(f protocol.Frame) {

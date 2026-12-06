@@ -61,9 +61,13 @@ func New() *Registry {
 // ErrTakeover 表示同名设备已在线且不允许接管。
 var ErrTakeover = errors.New("registry: device name already online")
 
+// ErrDeviceLimit 表示在线设备数已达上限。
+var ErrDeviceLimit = errors.New("registry: device limit reached")
+
 // Register 登记一个由服务端分配 ID 的设备并绑定会话。
 // 同名设备会自动接管：返回被替换的旧会话，由调用方负责关闭。
-func (r *Registry) Register(id, name string, sess *session.Session, maxServices int, allowTakeover bool) (*session.Session, error) {
+// maxDevices > 0 时在同一临界区内校验在线设备上限，避免并发握手超限。
+func (r *Registry) Register(id, name string, sess *session.Session, maxServices, maxDevices int, allowTakeover bool) (*session.Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if maxServices <= 0 {
@@ -88,6 +92,12 @@ func (r *Registry) Register(id, name string, sess *session.Session, maxServices 
 		delete(r.names, name)
 	}
 
+	if maxDevices > 0 {
+		if _, exists := r.devices[id]; !exists && len(r.devices) >= maxDevices {
+			return nil, ErrDeviceLimit
+		}
+	}
+
 	now := time.Now()
 	r.devices[id] = &Device{
 		ID:          id,
@@ -100,6 +110,15 @@ func (r *Registry) Register(id, name string, sess *session.Session, maxServices 
 	}
 	r.names[name] = id
 	return old, nil
+}
+
+// Touch 更新设备的最后活动时间。
+func (r *Registry) Touch(id string) {
+	r.mu.Lock()
+	if d := r.devices[id]; d != nil {
+		d.LastSeen = time.Now()
+	}
+	r.mu.Unlock()
 }
 
 // Unbind 解除会话绑定并删除设备及其服务。仅当会话匹配时生效。
