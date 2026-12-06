@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -33,14 +34,27 @@ type Service struct {
 	cancel  context.CancelFunc
 	lastErr string
 	started bool
+
+	appReady     chan struct{}
+	appReadyOnce sync.Once
+
+	// lifecycleMu 串行化 Start/Stop/Restart 与保存配置的建连流程，
+	// 避免托盘重启、前端重启与退出并发拆建 core。
+	lifecycleMu sync.Mutex
 }
 
 // NewService 创建应用服务。
 func NewService() *Service {
 	return &Service{
-		ring: logging.NewRing(2000),
-		log:  slog.Default().With("component", "desktop"),
+		ring:     logging.NewRing(2000),
+		log:      slog.Default().With("component", "desktop"),
+		appReady: make(chan struct{}),
 	}
+}
+
+// MarkAppReady 在 Wails 运行时启动后通知事件循环可以向前端推送。
+func (s *Service) MarkAppReady() {
+	s.appReadyOnce.Do(func() { close(s.appReady) })
 }
 
 // SetApp 注入 Wails 应用实例。
@@ -61,6 +75,8 @@ func (s *Service) ShowWindow() {
 
 // Start 读取配置并启动客户端核心；配置缺失或无效时不阻止界面打开。
 func (s *Service) Start() {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
 	path, exists := resolveConfigPath()
 	s.mu.Lock()
 	s.cfgPath = path
@@ -86,14 +102,22 @@ func (s *Service) Start() {
 
 // Stop 停止客户端核心（应用退出时调用）。
 func (s *Service) Stop() {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
 	s.stopCore()
 }
 
-// Running 返回应用是否仍在运行；单进程模式下恒为 true。
-func (s *Service) Running() bool { return true }
+// Running 返回客户端核心是否已启动（配置存在且核心已创建）。
+func (s *Service) Running() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.core != nil && s.started
+}
 
 // Restart 重新加载配置文件并重建核心连接。
 func (s *Service) Restart() error {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
 	s.stopCore()
 
 	s.mu.Lock()
@@ -238,6 +262,8 @@ func (s *Service) Request(method string, params map[string]any) (any, error) {
 		return s.configSnapshot(), nil
 	case "config.state":
 		return s.configState(), nil
+	case "config.defaults":
+		return s.configDefaults(), nil
 	case "config.save":
 		return s.saveConfig(params)
 	case "core.restart":
@@ -284,7 +310,11 @@ func (s *Service) listDevices(map[string]any) any {
 	if err := core.RefreshDevices(ctx); err != nil {
 		s.log.Debug("refresh devices failed", "err", err)
 	}
-	return map[string]any{"devices": core.Devices()}
+	devices := core.Devices()
+	if devices == nil {
+		devices = []protocol.DeviceInfo{}
+	}
+	return map[string]any{"devices": devices}
 }
 
 func (s *Service) listServices(map[string]any) any {
@@ -297,7 +327,11 @@ func (s *Service) listServices(map[string]any) any {
 	if err := core.RefreshServices(ctx); err != nil {
 		s.log.Debug("refresh services failed", "err", err)
 	}
-	return map[string]any{"services": core.Services()}
+	services := core.Services()
+	if services == nil {
+		services = []protocol.ServiceInfo{}
+	}
+	return map[string]any{"services": services}
 }
 
 func (s *Service) listMappings() any {
@@ -305,7 +339,11 @@ func (s *Service) listMappings() any {
 	if err != nil {
 		return map[string]any{"mappings": []clientcore.MappingInfo{}}
 	}
-	return map[string]any{"mappings": core.Mappings()}
+	mappings := core.Mappings()
+	if mappings == nil {
+		mappings = []clientcore.MappingInfo{}
+	}
+	return map[string]any{"mappings": mappings}
 }
 
 type publishParams struct {
@@ -325,14 +363,19 @@ func (s *Service) publish(params map[string]any) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		name = autoPublishName(p.Target, core.Published())
+	}
 	pub := config.Publish{
-		Name:        p.Name,
+		Name:        name,
 		Target:      p.Target,
 		Description: p.Description,
 	}
 	if err := core.Publish(ctx, pub); err != nil {
 		return nil, fmt.Errorf("发布失败: %w", err)
 	}
+	s.persistConfig(core)
 	return map[string]any{"ok": true, "published": core.Published()}, nil
 }
 
@@ -356,6 +399,7 @@ func (s *Service) unpublish(params map[string]any) (any, error) {
 	if err := core.Unpublish(ctx, name); err != nil {
 		return nil, fmt.Errorf("撤销发布失败: %w", err)
 	}
+	s.persistConfig(core)
 	return map[string]any{"ok": true, "published": core.Published()}, nil
 }
 
@@ -376,8 +420,12 @@ func (s *Service) addMapping(params map[string]any) (any, error) {
 	if err := decodeParams(params, &p); err != nil {
 		return nil, err
 	}
+	id := strings.TrimSpace(p.ID)
+	if id == "" {
+		id = autoMappingID(p.Listen, core.Mappings())
+	}
 	info, err := core.AddMapping(config.Mapping{
-		ID:      p.ID,
+		ID:      id,
 		Listen:  p.Listen,
 		Device:  p.Device,
 		Service: p.Service,
@@ -386,6 +434,7 @@ func (s *Service) addMapping(params map[string]any) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("新增映射失败: %w", err)
 	}
+	s.persistConfig(core)
 	return map[string]any{"ok": true, "mapping": info}, nil
 }
 
@@ -408,6 +457,7 @@ func (s *Service) updateMapping(params map[string]any) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("更新映射失败: %w", err)
 	}
+	s.persistConfig(core)
 	return map[string]any{"ok": true, "mapping": info}, nil
 }
 
@@ -428,6 +478,7 @@ func (s *Service) removeMapping(params map[string]any) (any, error) {
 	if err := core.RemoveMapping(p.ID); err != nil {
 		return nil, fmt.Errorf("删除映射失败: %w", err)
 	}
+	s.persistConfig(core)
 	return map[string]any{"ok": true, "mappings": core.Mappings()}, nil
 }
 
@@ -505,8 +556,16 @@ func (s *Service) configSnapshot() map[string]any {
 		"format": cfg.Log.Format,
 	}
 	if core != nil {
-		snap["publish"] = core.Published()
-		snap["mappings"] = core.Mappings()
+		published := core.Published()
+		if published == nil {
+			published = []config.Publish{}
+		}
+		mappings := core.Mappings()
+		if mappings == nil {
+			mappings = []clientcore.MappingInfo{}
+		}
+		snap["publish"] = published
+		snap["mappings"] = mappings
 	}
 	return snap
 }
@@ -519,7 +578,38 @@ type configInput struct {
 	LogFormat      string `json:"log_format"`
 }
 
+// persistConfig 把运行时新增/修改的发布与映射写回配置文件，
+// 保证重启应用后自动恢复上次的连接与条目。
+func (s *Service) persistConfig(core *clientcore.Core) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.mu.Lock()
+	path := s.cfgPath
+	log := s.log
+	s.mu.Unlock()
+	if path == "" || core == nil {
+		return
+	}
+	snap := core.ConfigSnapshot()
+	if err := config.SaveClient(path, &snap); err != nil {
+		if log != nil {
+			log.Warn("保存客户端配置失败", "err", err)
+		}
+		s.setLastError("保存客户端配置失败: " + err.Error())
+	}
+}
+
+// configDefaults 返回新建配置时的建议值，减少用户输入。
+func (s *Service) configDefaults() map[string]any {
+	return map[string]any{
+		"device_name": config.DefaultDeviceName(),
+		"server_url":  "",
+	}
+}
+
 func (s *Service) saveConfig(params map[string]any) (any, error) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
 	var in configInput
 	if err := decodeParams(params, &in); err != nil {
 		return nil, err
@@ -538,13 +628,24 @@ func (s *Service) saveConfig(params map[string]any) (any, error) {
 	cfg := config.DefaultClient()
 	if existing != nil {
 		cp := *existing
+		// 深拷贝切片，避免与运行中的 core 共享底层数组。
+		cp.Publish = append([]config.Publish(nil), existing.Publish...)
+		cp.Mappings = append([]config.Mapping(nil), existing.Mappings...)
 		cfg = &cp
 	}
-	cfg.Device.Name = trimSpace(in.DeviceName)
+	deviceName := trimSpace(in.DeviceName)
+	if deviceName == "" {
+		deviceName = config.DefaultDeviceName()
+	}
+	if deviceName == "" {
+		deviceName = "netrelay"
+	}
+	cfg.Device.Name = deviceName
 	// 空值或掩码表示沿用已有密码。
 	if p := trimSpace(in.ServerPassword); p != "" && p != "***" {
 		cfg.Server.Password = p
 	}
+	// 支持 host、host:port、https://host 等简写；SaveClient 会归一化并校验。
 	cfg.Server.URL = trimSpace(in.ServerURL)
 	if in.LogLevel != "" {
 		cfg.Log.Level = trimSpace(in.LogLevel)
@@ -569,6 +670,44 @@ func (s *Service) saveConfig(params map[string]any) (any, error) {
 		s.setLastError(err.Error())
 	}
 	return map[string]any{"ok": true, "state": s.configState()}, nil
+}
+
+// autoPublishName 在未填写服务名称时，用目标端口生成可读名称（如 svc-8080）。
+func autoPublishName(target string, existing []config.Publish) string {
+	base := "svc"
+	if _, port, err := net.SplitHostPort(strings.TrimSpace(target)); err == nil && port != "" {
+		base = "svc-" + port
+	}
+	used := make(map[string]struct{}, len(existing))
+	for _, p := range existing {
+		used[p.Name] = struct{}{}
+	}
+	name := base
+	for i := 2; ; i++ {
+		if _, dup := used[name]; !dup {
+			return name
+		}
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+// autoMappingID 在未填写映射 ID 时，用监听端口生成合法 ID（如 map-18080）。
+func autoMappingID(listen string, existing []clientcore.MappingInfo) string {
+	base := "map"
+	if _, port, err := net.SplitHostPort(strings.TrimSpace(listen)); err == nil && port != "" {
+		base = "map-" + port
+	}
+	used := make(map[string]struct{}, len(existing))
+	for _, m := range existing {
+		used[m.ID] = struct{}{}
+	}
+	id := base
+	for i := 2; ; i++ {
+		if _, dup := used[id]; !dup {
+			return id
+		}
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
 }
 
 func decodeParams(params map[string]any, out any) error {

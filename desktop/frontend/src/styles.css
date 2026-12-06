@@ -22,8 +22,9 @@
   --nr-ok: #16895a;
   --nr-radius: 12px;
   --nr-shadow: 0 1px 2px rgba(20, 30, 40, 0.04), 0 6px 16px -12px rgba(20, 30, 40, 0.25);
-  --mono: 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace;
-  --sans: 'Avenir Next', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono Variable', monospace;
+  --sans: 'Plus Jakarta Sans Variable', 'Noto Sans SC Variable', sans-serif;
+  --el-font-family: var(--sans);
 }
 
 * {

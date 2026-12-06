@@ -1,10 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import ConfigForm from '../components/ConfigForm.vue'
+import { coreRequest } from '../api'
 import { saveConfig, setError, store } from '../store'
 import type { ConfigInput } from '../types'
 
 const saving = ref(false)
+const initial = ref<Partial<ConfigInput>>({})
+const loaded = ref(false)
+
+onMounted(async () => {
+  try {
+    const d = await coreRequest<{ device_name?: string }>('config.defaults')
+    initial.value = { device_name: d.device_name ?? '' }
+  } catch {
+    // 默认值只是提升体验，失败不阻断首次配置。
+  } finally {
+    loaded.value = true
+  }
+})
 
 async function onSubmit(input: ConfigInput): Promise<void> {
   saving.value = true
@@ -38,12 +52,12 @@ async function onSubmit(input: ConfigInput): Promise<void> {
       <el-card class="setup-card" shadow="never">
         <div class="setup-head">
           <h1>连接服务器</h1>
-          <p class="sub">首次启动只需填写服务器地址与设备名称，保存后立即建立连接。</p>
+          <p class="sub">只需填写服务器地址；设备名称留空会自动使用本机名。</p>
         </div>
 
         <el-alert v-if="store.coreError" type="warning" :closable="false" show-icon :title="store.coreError" style="margin-bottom: 14px" />
 
-        <ConfigForm :saving="saving" @submit="onSubmit" />
+        <ConfigForm v-if="loaded" :initial="initial" :saving="saving" @submit="onSubmit" />
       </el-card>
     </div>
   </div>

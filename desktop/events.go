@@ -22,6 +22,13 @@ func (s *Service) eventLoop(ctx context.Context, core *clientcore.Core) {
 	lastDevices := ""
 	lastMappings := ""
 
+	// 等待 Wails 运行时启动后再推送事件，避免事件早于前端订阅。
+	select {
+	case <-s.appReady:
+	case <-ctx.Done():
+		return
+	}
+
 	emit := func(name string, payload any) {
 		if s.app == nil {
 			return

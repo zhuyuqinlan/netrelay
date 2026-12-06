@@ -191,10 +191,11 @@ export async function refreshAll(): Promise<void> {
 
 export async function loadLogs(limit = 200): Promise<void> {
   try {
-    const r = await coreRequest<{ logs: LogEntry[] }>('logs.query', { limit })
-    // 以时间合并，避免重复
+    const r = await coreRequest<{ logs?: LogEntry[] | null }>('logs.query', { limit })
+    // 以时间合并，避免重复；兼容后端返回 null/缺失的情况。
+    const logs = r?.logs ?? []
     const existing = new Set(state.logs.map((l) => `${l.time}|${l.message}`))
-    const merged = [...r.logs.filter((l) => !existing.has(`${l.time}|${l.message}`)), ...state.logs]
+    const merged = [...logs.filter((l) => !existing.has(`${l.time}|${l.message}`)), ...state.logs]
     merged.sort((a, b) => a.time.localeCompare(b.time))
     state.logs = merged.slice(-MAX_LOGS)
   } catch (err) {

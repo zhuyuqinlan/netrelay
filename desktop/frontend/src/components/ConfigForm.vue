@@ -28,9 +28,9 @@ const formRef = ref<FormInstance>()
 const rules: FormRules = {
   server_url: [
     { required: true, message: '请输入服务器地址', trigger: 'blur' },
-    { pattern: /^wss?:\/\/\S+$/, message: '格式应为 ws:// 或 wss:// 地址', trigger: 'blur' },
+    // 支持简写（example.com），完整 wss:// 地址也可；具体补全由 Go 端完成。
+    { pattern: /^\S+$/, message: '地址不能包含空格', trigger: 'blur' },
   ],
-  device_name: [{ required: true, message: '请输入设备名称', trigger: 'blur' }],
 }
 
 async function onSubmit(): Promise<void> {
@@ -49,16 +49,18 @@ async function onSubmit(): Promise<void> {
 <template>
   <el-form ref="formRef" :model="form" :rules="rules" label-position="top" size="default" novalidate @submit.prevent="onSubmit">
     <el-form-item label="服务器地址" prop="server_url">
-      <el-input v-model="form.server_url" placeholder="wss://example.com:32920/znet" autocomplete="off" />
-      <div class="field-hint">服务端只暴露一个 TLS 端口，通常是 <code>wss://主机:32920/znet</code>。</div>
+      <el-input v-model="form.server_url" placeholder="example.com 或 wss://example.com:32920/znet" autocomplete="off" />
+      <div class="field-hint">
+        可直接填域名或 IP，自动补全为 <code>wss://主机:32920/znet</code>；完整地址原样使用。
+      </div>
     </el-form-item>
 
-    <el-form-item label="设备名称" prop="device_name">
-      <el-input v-model="form.device_name" placeholder="我的电脑" autocomplete="off" />
+    <el-form-item label="设备名称（可选）" prop="device_name">
+      <el-input v-model="form.device_name" placeholder="留空自动使用本机名称" autocomplete="off" />
       <div class="field-hint">设备 ID 由服务器首次连接时自动分配，名称只需便于识别。</div>
     </el-form-item>
 
-    <el-form-item label="服务端密码">
+    <el-form-item label="服务端密码（可选）">
       <el-input
         v-model="form.server_password"
         type="password"
@@ -68,14 +70,18 @@ async function onSubmit(): Promise<void> {
       />
     </el-form-item>
 
-    <el-form-item label="日志级别">
-      <el-select v-model="form.log_level" style="width: 100%">
-        <el-option label="debug（最详细）" value="debug" />
-        <el-option label="info（默认）" value="info" />
-        <el-option label="warn" value="warn" />
-        <el-option label="error" value="error" />
-      </el-select>
-    </el-form-item>
+    <el-collapse class="advanced">
+      <el-collapse-item title="高级选项" name="advanced">
+        <el-form-item label="日志级别">
+          <el-select v-model="form.log_level" style="width: 100%">
+            <el-option label="debug（最详细）" value="debug" />
+            <el-option label="info（默认）" value="info" />
+            <el-option label="warn" value="warn" />
+            <el-option label="error" value="error" />
+          </el-select>
+        </el-form-item>
+      </el-collapse-item>
+    </el-collapse>
 
     <el-button type="primary" native-type="submit" :loading="saving" style="width: 100%; margin-top: 4px">
       {{ saving ? '保存中…' : submitText }}
@@ -97,5 +103,8 @@ async function onSubmit(): Promise<void> {
 }
 .el-form-item {
   margin-bottom: 16px;
+}
+.advanced {
+  margin-bottom: 12px;
 }
 </style>

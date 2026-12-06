@@ -31,7 +31,6 @@ const submitting = ref(false)
 const formRef = ref<FormInstance>()
 const form = reactive<PublishParams>({ name: '', target: '', description: '' })
 const rules: FormRules = {
-  name: [{ required: true, message: '请输入服务名称', trigger: 'blur' }],
   target: [{ required: true, message: '请输入本地目标地址', trigger: 'blur' }],
 }
 
@@ -153,8 +152,8 @@ async function revoke(row: PublishedRow): Promise<void> {
     <el-dialog v-model="showPublish" title="发布本地服务" width="420px" align-center destroy-on-close :close-on-click-modal="false">
       <el-alert type="info" :closable="false" show-icon title="发布后，其他设备可通过设备名称访问这个本地地址。" style="margin-bottom: 14px" />
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
-        <el-form-item label="服务名称" prop="name">
-          <el-input v-model="form.name" placeholder="如 web" autocomplete="off" />
+        <el-form-item label="服务名称（可选）">
+          <el-input v-model="form.name" placeholder="留空按端口自动命名，如 svc-8080" autocomplete="off" />
         </el-form-item>
         <el-form-item label="本地目标地址" prop="target">
           <el-input v-model="form.target" placeholder="127.0.0.1:8080" autocomplete="off" />

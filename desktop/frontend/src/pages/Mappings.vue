@@ -16,10 +16,6 @@ const submitting = ref(false)
 const formRef = ref<FormInstance>()
 const form = reactive<MappingAddParams>({ id: '', listen: '', device: '', service: '', enabled: true })
 const rules: FormRules = {
-  id: [
-    { required: true, message: '请输入映射 ID', trigger: 'blur' },
-    { pattern: /^[a-zA-Z0-9_-]{1,64}$/, message: '仅允许字母、数字、- 和 _', trigger: 'blur' },
-  ],
   listen: [
     { required: true, message: '请输入本机监听地址', trigger: 'blur' },
     { pattern: /^[\w.\-\[\]:]+:\d{1,5}$/, message: '格式应为 host:port', trigger: 'blur' },
@@ -31,9 +27,10 @@ const rules: FormRules = {
 function openAdd(): void {
   form.id = ''
   form.listen = ''
-  form.device = ''
+  form.device = otherDevices.value.length === 1 ? otherDevices.value[0]!.device_name : ''
   form.service = ''
   form.enabled = true
+  if (form.device) onPickDevice()
   showAdd.value = true
 }
 
@@ -171,11 +168,9 @@ async function remove(m: MappingInfo): Promise<void> {
         style="margin-bottom: 14px"
       />
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
-        <el-form-item label="映射 ID" prop="id">
-          <el-input v-model="form.id" placeholder="map-home-web" autocomplete="off" />
-        </el-form-item>
         <el-form-item label="本机监听地址" prop="listen">
           <el-input v-model="form.listen" placeholder="127.0.0.1:18080" autocomplete="off" />
+          <div class="field-hint">映射 ID 会按端口自动生成，可在创建后查看。</div>
         </el-form-item>
         <el-form-item label="目标设备" prop="device">
           <el-select v-model="form.device" placeholder="请选择设备" style="width: 100%" @change="onPickDevice">
@@ -208,3 +203,12 @@ async function remove(m: MappingInfo): Promise<void> {
     </el-dialog>
   </section>
 </template>
+
+<style scoped>
+.field-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--nr-text-3);
+}
+</style>

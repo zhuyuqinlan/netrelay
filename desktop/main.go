@@ -67,9 +67,12 @@ func main() {
 		svc.Stop()
 	})
 
-	// 应用启动后再连服务器，避免事件早于运行时初始化。
+	// 同步读取配置并启动核心，避免前端首次查询 config.state 时读到尚未初始化的状态。
+	svc.Start()
+
+	// 运行时启动后再允许事件循环推送，防止事件早于前端订阅。
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		go svc.Start()
+		svc.MarkAppReady()
 	})
 
 	if err := app.Run(); err != nil {
