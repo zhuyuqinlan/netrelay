@@ -187,7 +187,8 @@ jobs:
   desktop-macos:
     name: Desktop macOS (universal, unsigned)
     needs: ci
-    runs-on: macos-14
+    # macos-14 镜像已于 2026-11-02 退役，请求该标签的作业会被直接取消。
+    runs-on: macos-15
     continue-on-error: true
     steps:
       - name: Checkout
