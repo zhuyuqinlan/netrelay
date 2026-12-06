@@ -8,7 +8,8 @@ import { applyMappings, setError, store } from '../store'
 import type { MappingAddParams, MappingInfo, MappingResult } from '../types'
 
 const offline = computed(() => !store.status?.online)
-const remoteServices = computed(() => store.services.filter((s) => s.device_id !== store.status?.device_id))
+// 目标设备以“设备名称”标识，过滤掉本机自身发布的服务
+const remoteServices = computed(() => store.services.filter((s) => s.device_name !== store.status?.device_name))
 
 // ---------- 新建表单 ----------
 const form = reactive<MappingAddParams>({ id: '', listen: '', device: '', service: '', enabled: true })
@@ -25,7 +26,7 @@ function validate(): boolean {
 
 // 选择设备后，若该设备只有一个服务则自动选中
 function onPickDevice(): void {
-  const list = remoteServices.value.filter((s) => s.device_id === form.device)
+  const list = remoteServices.value.filter((s) => s.device_name === form.device)
   if (list.length === 1) form.service = list[0]!.name
   else if (!list.some((s) => s.name === form.service)) form.service = ''
 }
@@ -122,7 +123,7 @@ async function doRemove(): Promise<void> {
             <tr v-for="m in store.mappings" :key="m.id">
               <td><strong>{{ m.id }}</strong></td>
               <td class="mono">{{ m.listen }}</td>
-              <td><code class="id-cell" :title="m.device">{{ store.devices.find((d) => d.device_id === m.device)?.device_name ?? m.device }}</code></td>
+              <td><code class="id-cell" :title="m.device">{{ m.device || '本机' }}</code></td>
               <td>{{ m.service }}</td>
               <td>
                 <Chip :tone="m.enabled && m.addr ? 'ok' : m.enabled ? 'warn' : 'muted'">
@@ -173,7 +174,7 @@ async function doRemove(): Promise<void> {
             <label for="map-device">目标设备</label>
             <select id="map-device" v-model="form.device" :aria-invalid="!!errors.device" @change="onPickDevice">
               <option value="" disabled>请选择设备</option>
-              <option v-for="d in store.devices.filter((x) => x.device_id !== store.status?.device_id)" :key="d.device_id" :value="d.device_id">
+              <option v-for="d in store.devices.filter((x) => x.device_name !== store.status?.device_name)" :key="d.device_id" :value="d.device_name">
                 {{ d.device_name }}{{ d.online ? '' : '（离线）' }}
               </option>
             </select>
@@ -183,7 +184,7 @@ async function doRemove(): Promise<void> {
             <label for="map-service">目标服务</label>
             <select id="map-service" v-model="form.service" :aria-invalid="!!errors.service">
               <option value="" disabled>请选择服务</option>
-              <option v-for="s in remoteServices.filter((x) => !form.device || x.device_id === form.device)" :key="s.service_id" :value="s.name">
+              <option v-for="s in remoteServices.filter((x) => !form.device || x.device_name === form.device)" :key="s.service_id" :value="s.name">
                 {{ s.name }} · {{ s.device_name }}
               </option>
             </select>

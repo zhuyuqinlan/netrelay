@@ -48,15 +48,6 @@ func (c ErrorCode) Name() string {
 	return "UNKNOWN"
 }
 
-// AccessMode 是服务的访问策略。
-type AccessMode string
-
-const (
-	AccessPublic    AccessMode = "public"
-	AccessAllowlist AccessMode = "allowlist"
-	AccessPrivate   AccessMode = "private"
-)
-
 // SubProtocol 是 WebSocket 子协议名。
 const SubProtocol = "netrelay.v1"
 
@@ -64,19 +55,20 @@ const SubProtocol = "netrelay.v1"
 type Register struct {
 	Proto         int      `json:"proto"`
 	MinProto      int      `json:"min_proto"`
-	DeviceID      string   `json:"device_id"`
-	DeviceName    string   `json:"device_name,omitempty"`
+	DeviceName    string   `json:"device_name"`
 	ClientVersion string   `json:"client_version,omitempty"`
 	Capabilities  []string `json:"capabilities,omitempty"`
 }
 
 // Challenge 是服务端下发的认证挑战。
+// DeviceID 由服务端分配，客户端必须使用它计算 Proof 并在 AUTH 中回传。
 type Challenge struct {
-	ReqID uint64 `json:"req_id"`
-	Nonce string `json:"nonce"`
-	TS    int64  `json:"ts"`
-	Exp   int64  `json:"exp"`
-	Alg   string `json:"alg"`
+	ReqID    uint64 `json:"req_id"`
+	DeviceID string `json:"device_id"`
+	Nonce    string `json:"nonce"`
+	TS       int64  `json:"ts"`
+	Exp      int64  `json:"exp"`
+	Alg      string `json:"alg"`
 }
 
 // Auth 是客户端提交的认证证明。
@@ -186,14 +178,12 @@ type DeviceListResult struct {
 
 // ServicePublish 发布或更新服务。
 type ServicePublish struct {
-	ReqID          uint64   `json:"req_id"`
-	ServiceID      string   `json:"service_id,omitempty"`
-	Name           string   `json:"name"`
-	Protocol       string   `json:"protocol,omitempty"`
-	Target         string   `json:"target"`
-	Access         string   `json:"access"`
-	AllowedDevices []string `json:"allowed_devices,omitempty"`
-	Description    string   `json:"description,omitempty"`
+	ReqID       uint64 `json:"req_id"`
+	ServiceID   string `json:"service_id,omitempty"`
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol,omitempty"`
+	Target      string `json:"target"`
+	Description string `json:"description,omitempty"`
 }
 
 // ServicePublishOK 是发布结果。
@@ -234,7 +224,6 @@ type ServiceInfo struct {
 	Name        string `json:"name"`
 	Protocol    string `json:"protocol"`
 	Description string `json:"description,omitempty"`
-	Access      string `json:"access"`
 	Online      bool   `json:"online"`
 	UpdatedAt   int64  `json:"updated_at"`
 }

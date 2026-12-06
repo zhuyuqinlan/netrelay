@@ -3,11 +3,8 @@ package integration
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,37 +13,22 @@ import (
 	"github.com/zhuyuqinlan/netrelay/internal/wsserver"
 )
 
-func TestConfigReloadUpdatesDeviceACL(t *testing.T) {
+func TestConfigReloadUpdatesPassword(t *testing.T) {
 	devA, cliA := newDevice(t)
-	devB, cliB := newDevice(t)
-
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("reloaded"))
-	}))
-	defer target.Close()
-
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yaml")
-	writeConfig := func(owners string) {
+	writeConfig := func(password string) {
 		yaml := fmt.Sprintf(`
 server:
   listen: "127.0.0.1:0"
   path: "/znet"
-devices:
-  - id: "%s"
-    token: "%s"
-    permissions:
-      allowed_owners: ["*"]
-  - id: "%s"
-    token: "%s"
-    permissions:
-      allowed_owners: [%s]
-`, devA.ID, devA.Token, devB.ID, devB.Token, owners)
+  password: "%s"
+`, password)
 		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeConfig(`"dev_other"`)
+	writeConfig("one")
 
 	cfg, err := config.LoadServer(path)
 	if err != nil {
@@ -69,7 +51,7 @@ devices:
 	url := "ws://" + srv.Addr().String() + "/znet"
 
 	cfgA := clientConfig(cliA, url)
-	cfgA.Publish = []config.Publish{{Name: "web", Target: strings.TrimPrefix(target.URL, "http://"), Access: "public"}}
+	cfgA.Server.Password = "one"
 	a := clientcore.New(cfgA, quiet())
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -77,34 +59,37 @@ devices:
 	t.Cleanup(func() { _ = a.Close(); a.Wait() })
 	waitReady(t, a)
 
-	cfgB := clientConfig(cliB, url)
-	cfgB.Mappings = []config.Mapping{{ID: "web", Listen: "127.0.0.1:0", Device: devA.ID, Service: "web"}}
-	b := clientcore.New(cfgB, quiet())
-	if err := b.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = b.Close(); b.Wait() })
-	waitReady(t, b)
-	addr := b.MappingAddr("web")
-
-	if body, err := get(t, addr, "/"); err == nil && body != "" {
-		t.Fatalf("B should be denied before reload, got %q", body)
-	}
-
-	writeConfig(`"*"`)
+	writeConfig("two")
 	if err := srv.ReloadConfig(path); err != nil {
 		t.Fatal(err)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		body, err := get(t, addr, "/")
-		if err == nil && body == "reloaded" {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("B still denied after reload: %q %v", body, err)
-		}
-		time.Sleep(50 * time.Millisecond)
+	// 旧密码的新连接应被拒绝。
+	_, cliOld := newDevice(t)
+	cfgOld := clientConfig(cliOld, url)
+	cfgOld.Server.Password = "one"
+	oldCore := clientcore.New(cfgOld, quiet())
+	if err := oldCore.Start(ctx); err != nil {
+		t.Fatal(err)
 	}
+	oldCtx, oldCancel := context.WithTimeout(ctx, 800*time.Millisecond)
+	defer oldCancel()
+	if err := oldCore.WaitReady(oldCtx); err == nil {
+		t.Fatal("old password unexpectedly accepted after reload")
+	}
+	_ = oldCore.Close()
+	oldCore.Wait()
+
+	// 新密码可以连接。
+	_, cliNew := newDevice(t)
+	cfgNew := clientConfig(cliNew, url)
+	cfgNew.Server.Password = "two"
+	newCore := clientcore.New(cfgNew, quiet())
+	if err := newCore.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = newCore.Close(); newCore.Wait() })
+	waitReady(t, newCore)
+
+	_ = devA
 }

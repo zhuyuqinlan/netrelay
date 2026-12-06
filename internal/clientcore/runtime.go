@@ -62,8 +62,11 @@ func (c *Core) Status() Status {
 	published := len(c.published)
 	c.pubMu.RUnlock()
 
+	c.mu.RLock()
+	deviceID := c.deviceID
+	c.mu.RUnlock()
 	st := Status{
-		DeviceID:   c.cfg.Device.ID,
+		DeviceID:   deviceID,
 		DeviceName: c.cfg.Device.Name,
 		ServerURL:  c.cfg.Server.URL,
 		Online:     sess != nil,
@@ -169,8 +172,8 @@ func (c *Core) AddMapping(mcfg config.Mapping) (MappingInfo, error) {
 	if mcfg.ID == "" {
 		return MappingInfo{}, errors.New("clientcore: mapping id is required")
 	}
-	if mcfg.Listen == "" || mcfg.Device == "" || mcfg.Service == "" {
-		return MappingInfo{}, errors.New("clientcore: mapping listen, device and service are required")
+	if mcfg.Listen == "" || mcfg.Service == "" {
+		return MappingInfo{}, errors.New("clientcore: mapping listen and service are required")
 	}
 	select {
 	case <-c.closed:
@@ -312,13 +315,11 @@ func (c *Core) Publish(ctx context.Context, p config.Publish) error {
 	}
 	id, ch := c.newCall()
 	req := protocol.ServicePublish{
-		ReqID:          id,
-		Name:           p.Name,
-		Protocol:       "tcp",
-		Target:         p.Target,
-		Access:         p.Access,
-		AllowedDevices: p.AllowedDevices,
-		Description:    p.Description,
+		ReqID:       id,
+		Name:        p.Name,
+		Protocol:    "tcp",
+		Target:      p.Target,
+		Description: p.Description,
 	}
 	if err := sess.SendControl(protocol.TypeServicePublish, req); err != nil {
 		return err
@@ -332,7 +333,8 @@ func (c *Core) Publish(ctx context.Context, p config.Publish) error {
 		return err
 	}
 	c.pubMu.Lock()
-	c.published[ok.ServiceID] = p
+	c.published[ok.Name] = p
+	c.serviceID[ok.Name] = ok.ServiceID
 	c.upsertPublishConfigLocked(p)
 	c.pubMu.Unlock()
 	c.log.Info("client: service published", "service", ok.Name, "id", ok.ServiceID, "state", ok.State)
@@ -344,11 +346,11 @@ func (c *Core) Unpublish(ctx context.Context, name string) error {
 	c.pubOpMu.Lock()
 	defer c.pubOpMu.Unlock()
 
-	serviceID := protocol.ServiceID(c.cfg.Device.ID, name)
 	c.pubMu.RLock()
-	_, ok := c.published[serviceID]
+	_, ok := c.published[name]
+	serviceID := c.serviceID[name]
 	c.pubMu.RUnlock()
-	if !ok {
+	if !ok || serviceID == "" {
 		return fmt.Errorf("clientcore: service %q is not published", name)
 	}
 	sess := c.currentSession()
@@ -366,7 +368,8 @@ func (c *Core) Unpublish(ctx context.Context, name string) error {
 		return err
 	}
 	c.pubMu.Lock()
-	delete(c.published, serviceID)
+	delete(c.published, name)
+	delete(c.serviceID, name)
 	c.removePublishConfigLocked(name)
 	c.pubMu.Unlock()
 	c.log.Info("client: service unpublished", "service", name, "id", serviceID)

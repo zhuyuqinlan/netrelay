@@ -17,7 +17,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/zhuyuqinlan/netrelay/internal/auth"
 	"github.com/zhuyuqinlan/netrelay/internal/protocol"
 )
 
@@ -132,38 +131,17 @@ type ServerSection struct {
 	Log              LogConfig       `yaml:"log"`
 }
 
-// Permissions 是服务端配置中的设备权限。
-type Permissions struct {
-	Publish       *bool    `yaml:"publish"`
-	MaxServices   int      `yaml:"max_services"`
-	AllowedOwners []string `yaml:"allowed_owners"`
-}
-
-// CanPublish 返回设备是否允许发布服务。
-func (p Permissions) CanPublish() bool { return p.Publish == nil || *p.Publish }
-
-// ServerDevice 是服务端认可的设备。
-type ServerDevice struct {
-	ID          string      `yaml:"id"`
-	Name        string      `yaml:"name"`
-	Token       string      `yaml:"token"`
-	Permissions Permissions `yaml:"permissions"`
-}
-
 // Server 是服务端完整配置。
 type Server struct {
-	Server  ServerSection  `yaml:"server"`
-	Devices []ServerDevice `yaml:"devices"`
+	Server ServerSection `yaml:"server"`
 
 	// ConfigDir 是配置文件所在目录，用于相对路径解析；不参与 YAML。
 	ConfigDir string `yaml:"-"`
 }
 
-// ClientDevice 是客户端身份。
+// ClientDevice 是客户端身份。设备 ID 由服务端在握手时分配，客户端只需提供名称。
 type ClientDevice struct {
-	ID    string `yaml:"id"`
-	Name  string `yaml:"name"`
-	Token string `yaml:"token"`
+	Name string `yaml:"name"`
 }
 
 // ClientTLS 是客户端 TLS 配置。
@@ -183,6 +161,7 @@ type Reconnect struct {
 // ClientServer 是服务器连接参数。
 type ClientServer struct {
 	URL               string    `yaml:"url"`
+	Password          string    `yaml:"password"`
 	ConnectTimeout    Duration  `yaml:"connect_timeout"`
 	TLS               ClientTLS `yaml:"tls"`
 	HeartbeatInterval Duration  `yaml:"heartbeat_interval"`
@@ -191,14 +170,12 @@ type ClientServer struct {
 
 // Publish 是客户端发布的本地服务。
 type Publish struct {
-	Name           string   `yaml:"name"`
-	Target         string   `yaml:"target"`
-	Access         string   `yaml:"access"`
-	AllowedDevices []string `yaml:"allowed_devices"`
-	Description    string   `yaml:"description"`
+	Name        string `yaml:"name"`
+	Target      string `yaml:"target"`
+	Description string `yaml:"description"`
 }
 
-// Mapping 是客户端本地端口映射。
+// Mapping 是客户端本地端口映射。Device 是目标设备名称；留空表示映射本机发布的服务。
 type Mapping struct {
 	ID      string `yaml:"id"`
 	Listen  string `yaml:"listen"`
@@ -223,7 +200,7 @@ type Client struct {
 
 var envPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-// expandEnv 展开 ${NAME}；变量未设置时报错，避免 Token 静默为空。
+// expandEnv 展开 ${NAME}；变量未设置时报错，避免密码静默为空。
 func expandEnv(in string) (string, error) {
 	var missing []string
 	out := envPattern.ReplaceAllStringFunc(in, func(m string) string {
@@ -352,30 +329,6 @@ func (c *Server) Validate() error {
 			return fmt.Errorf("config: tls.key_file: %w", err)
 		}
 	}
-	if len(c.Devices) > c.Server.Limits.MaxDevices {
-		return fmt.Errorf("config: %d devices exceed max_devices %d", len(c.Devices), c.Server.Limits.MaxDevices)
-	}
-	seen := make(map[string]struct{}, len(c.Devices))
-	for i := range c.Devices {
-		d := &c.Devices[i]
-		d.ID = strings.TrimSpace(d.ID)
-		if !strings.HasPrefix(d.ID, "dev_") || len(d.ID) < 10 {
-			return fmt.Errorf("config: devices[%d].id is invalid", i)
-		}
-		// Token 可选：为空表示该设备不需要凭证（除非服务端设置了共享密码）。
-		if strings.TrimSpace(d.Token) != "" {
-			if _, err := auth.DecodeToken(d.Token); err != nil {
-				return fmt.Errorf("config: devices[%d].token: %w", i, err)
-			}
-		}
-		if _, dup := seen[d.ID]; dup {
-			return fmt.Errorf("config: duplicate device id %q", d.ID)
-		}
-		seen[d.ID] = struct{}{}
-		if d.Permissions.MaxServices <= 0 {
-			d.Permissions.MaxServices = c.Server.Limits.MaxServicesPerDevice
-		}
-	}
 	if c.Server.Admin.Enabled && strings.TrimSpace(c.Server.Admin.UnixSocket) == "" {
 		return errors.New("config: admin.unix_socket is required when admin is enabled")
 	}
@@ -472,10 +425,9 @@ func SaveClient(path string, cfg *Client) error {
 
 // Validate 校验客户端配置。
 func (c *Client) Validate() error {
-	if !strings.HasPrefix(c.Device.ID, "dev_") {
-		return errors.New("config: device.id is invalid")
+	if strings.TrimSpace(c.Device.Name) == "" {
+		return errors.New("config: device.name is required")
 	}
-	// Token 可选：为空表示连接无凭证；仅当服务端设置了密码时才需要填写相同密码。
 	u := strings.TrimSpace(c.Server.URL)
 	if !strings.HasPrefix(u, "ws://") && !strings.HasPrefix(u, "wss://") {
 		return errors.New("config: server.url must be ws:// or wss://")
@@ -500,11 +452,6 @@ func (c *Client) Validate() error {
 		if p.Target == "" {
 			return fmt.Errorf("config: publish[%d].target is required", i)
 		}
-		switch protocol.AccessMode(p.Access) {
-		case protocol.AccessPublic, protocol.AccessAllowlist, protocol.AccessPrivate:
-		default:
-			return fmt.Errorf("config: publish[%d].access must be public, allowlist or private", i)
-		}
 		if _, dup := names[p.Name]; dup {
 			return fmt.Errorf("config: duplicate publish name %q", p.Name)
 		}
@@ -512,8 +459,8 @@ func (c *Client) Validate() error {
 	}
 	ids := make(map[string]struct{}, len(c.Mappings))
 	for i, m := range c.Mappings {
-		if m.ID == "" || m.Listen == "" || m.Device == "" || m.Service == "" {
-			return fmt.Errorf("config: mappings[%d] requires id, listen, device and service", i)
+		if m.ID == "" || m.Listen == "" || m.Service == "" {
+			return fmt.Errorf("config: mappings[%d] requires id, listen and service", i)
 		}
 		if _, dup := ids[m.ID]; dup {
 			return fmt.Errorf("config: duplicate mapping id %q", m.ID)

@@ -101,7 +101,4 @@ func TestLoadServerPasswordFromYAML(t *testing.T) {
 	if cfg.Server.Password != "cfg-pass" {
 		t.Fatalf("password = %q", cfg.Server.Password)
 	}
-	if len(cfg.Devices) != 0 {
-		t.Fatalf("devices should be optional, got %d", len(cfg.Devices))
-	}
 }

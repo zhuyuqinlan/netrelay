@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/zhuyuqinlan/netrelay/internal/auth"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -20,26 +18,19 @@ func TestLoadServerRelativeTLSAndEnv(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "cert.pem"), "cert")
 	writeFile(t, filepath.Join(dir, "key.pem"), "key")
-	token, _ := auth.GenerateToken()
-	t.Setenv("TEST_TOKEN_A", token)
+	t.Setenv("TEST_PASSWORD", "s3cret")
 	cfgPath := filepath.Join(dir, "server.yaml")
 	writeFile(t, cfgPath, `
 server:
   listen: "127.0.0.1:32920"
   path: "/znet"
+  password: "${TEST_PASSWORD}"
   tls:
     cert_file: "cert.pem"
     key_file: "key.pem"
   heartbeat:
     interval: 20s
     timeout: 90s
-devices:
-  - id: "dev_aaaaaaaaaaaaaaaaaaaaaaaaaa"
-    name: "A"
-    token: "${TEST_TOKEN_A}"
-    permissions:
-      publish: true
-      allowed_owners: ["*"]
 `)
 	cfg, err := LoadServer(cfgPath)
 	if err != nil {
@@ -51,8 +42,8 @@ devices:
 	if cfg.Server.TLS.CertFile != filepath.Join(dir, "cert.pem") {
 		t.Fatalf("cert path %q", cfg.Server.TLS.CertFile)
 	}
-	if cfg.Devices[0].Permissions.MaxServices != cfg.Server.Limits.MaxServicesPerDevice {
-		t.Fatal("max services default not applied")
+	if cfg.Server.Password != "s3cret" {
+		t.Fatalf("password = %q", cfg.Server.Password)
 	}
 	if !cfg.Server.AllowTakeover {
 		t.Fatal("allow_takeover default should be true")
@@ -61,14 +52,10 @@ devices:
 
 func TestServerNoTLS(t *testing.T) {
 	dir := t.TempDir()
-	token, _ := auth.GenerateToken()
 	cfgPath := filepath.Join(dir, "server.yaml")
 	writeFile(t, cfgPath, `
 server:
   listen: "127.0.0.1:0"
-devices:
-  - id: "dev_aaaaaaaaaaaaaaaaaaaaaaaaaa"
-    token: "`+token+`"
 `)
 	if _, err := LoadServer(cfgPath); err != nil {
 		t.Fatal(err)
@@ -77,15 +64,11 @@ devices:
 
 func TestServerRejectsUnknownField(t *testing.T) {
 	dir := t.TempDir()
-	token, _ := auth.GenerateToken()
 	cfgPath := filepath.Join(dir, "server.yaml")
 	writeFile(t, cfgPath, `
 server:
   listen: "127.0.0.1:0"
   unknown: 1
-devices:
-  - id: "dev_aaaaaaaaaaaaaaaaaaaaaaaaaa"
-    token: "`+token+`"
 `)
 	if _, err := LoadServer(cfgPath); err == nil || !strings.Contains(err.Error(), "unknown") {
 		t.Fatalf("expected unknown field error, got %v", err)
@@ -94,15 +77,11 @@ devices:
 
 func TestServerRequiresBothCertAndKey(t *testing.T) {
 	dir := t.TempDir()
-	token, _ := auth.GenerateToken()
 	cfgPath := filepath.Join(dir, "server.yaml")
 	writeFile(t, cfgPath, `
 server:
   tls:
     cert_file: "cert.pem"
-devices:
-  - id: "dev_aaaaaaaaaaaaaaaaaaaaaaaaaa"
-    token: "`+token+`"
 `)
 	if _, err := LoadServer(cfgPath); err == nil {
 		t.Fatal("expected error")
@@ -111,27 +90,23 @@ devices:
 
 func TestLoadClient(t *testing.T) {
 	dir := t.TempDir()
-	token, _ := auth.GenerateToken()
-	t.Setenv("TEST_TOKEN_B", token)
+	t.Setenv("TEST_PASSWORD", "s3cret")
 	cfgPath := filepath.Join(dir, "client.yaml")
 	writeFile(t, cfgPath, `
 device:
-  id: "dev_bbbbbbbbbbbbbbbbbbbbbbbbbb"
   name: "B"
-  token: "${TEST_TOKEN_B}"
 server:
   url: "wss://example.com:32920/znet"
+  password: "${TEST_PASSWORD}"
   tls:
     ca_file: "ca.pem"
 publish:
   - name: "web"
     target: "127.0.0.1:8080"
-    access: "allowlist"
-    allowed_devices: ["dev_aaaaaaaaaaaaaaaaaaaaaaaaaa"]
 mappings:
   - id: "map1"
     listen: "127.0.0.1:0"
-    device: "dev_aaaaaaaaaaaaaaaaaaaaaaaaaa"
+    device: "A"
     service: "web"
 `)
 	cfg, err := LoadClient(cfgPath)

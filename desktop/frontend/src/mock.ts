@@ -53,7 +53,6 @@ const services: ServiceInfo[] = [
     name: 'web',
     protocol: 'tcp',
     description: 'A 的本地 Web 服务',
-    access: 'public',
     online: true,
     updated_at: new Date(Date.now() - 7200e3).toISOString(),
   },
@@ -63,8 +62,7 @@ const services: ServiceInfo[] = [
     device_name: 'A-laptop',
     name: 'api',
     protocol: 'tcp',
-    description: 'A 的内部 API（仅白名单设备）',
-    access: 'allowlist',
+    description: 'A 的内部 API',
     online: true,
     updated_at: new Date(Date.now() - 3600e3).toISOString(),
   },
@@ -72,7 +70,7 @@ const services: ServiceInfo[] = [
 
 const config: CoreConfig = {
   configured: true,
-  device: { id: SELF_ID, name: 'B-laptop', token: '***' },
+  device: { name: 'B-laptop', password: '***' },
   server: {
     url: 'wss://relay.example.com:32920/znet',
     connect_timeout: '10s',
@@ -82,10 +80,10 @@ const config: CoreConfig = {
   },
   ipc: { mode: 'stdio' },
   publish: [
-    { name: 'echo', target: '127.0.0.1:9090', access: 'allowlist', allowed_devices: ['dev_bgreabmrhp5yjsi2mfqe3f2giy'], description: 'B 的本地 echo 服务' },
+    { name: 'echo', target: '127.0.0.1:9090', description: 'B 的本地 echo 服务' },
   ],
   mappings: [
-    { id: 'map-home-web', listen: '127.0.0.1:18080', device: 'dev_bgreabmrhp5yjsi2mfqe3f2giy', service: 'web', enabled: true, addr: '127.0.0.1:18080' },
+    { id: 'map-home-web', listen: '127.0.0.1:18080', device: 'A-laptop', service: 'web', enabled: true, addr: '127.0.0.1:18080' },
   ],
   log: { level: 'info', format: 'text' },
   config_path: '/home/user/.config/netrelay/config.yaml',
@@ -194,22 +192,17 @@ export async function mockRequest<T = unknown>(method: string, params?: unknown)
       return { configured: true, path: config.config_path ?? '' } as T
     case 'config.save': {
       const p = params as ConfigInput
-      config.device = { id: p.device_id, name: p.device_name, token: p.device_token || '***' }
+      config.device = { name: p.device_name, password: p.server_password || config.device?.password || '' }
       config.server = { ...config.server, url: p.server_url }
       config.log = { ...config.log, level: p.log_level ?? config.log?.level }
       notify('event.state', status())
       return { ok: true, state: { configured: true, path: config.config_path ?? '' } } as T
     }
-    case 'device.generate':
-      return {
-        device_id: 'dev_' + Math.random().toString(36).slice(2, 26),
-        token: Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2),
-      } as T
     case 'services.publish': {
       const pub = params as PublishParams
       const list = config.publish ?? []
       const idx = list.findIndex((x) => x.name === pub.name)
-      const entry = { ...pub, allowed_devices: pub.access === 'allowlist' ? pub.allowed_devices ?? [] : undefined }
+      const entry = { ...pub }
       if (idx >= 0) list[idx] = entry
       else list.push(entry)
       config.publish = list

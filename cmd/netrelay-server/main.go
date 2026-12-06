@@ -10,7 +10,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/zhuyuqinlan/netrelay/internal/auth"
 	"github.com/zhuyuqinlan/netrelay/internal/config"
 	"github.com/zhuyuqinlan/netrelay/internal/logging"
 	"github.com/zhuyuqinlan/netrelay/internal/version"
@@ -18,32 +17,6 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "gen-token":
-			token, err := auth.GenerateToken()
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			fmt.Println(token)
-			return
-		case "gen-device":
-			id, err := auth.GenerateDeviceID()
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			token, err := auth.GenerateToken()
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			fmt.Printf("device_id: %s\ntoken: %s\n", id, token)
-			return
-		}
-	}
-
 	var configPath string
 	var showVersion bool
 	flag.StringVar(&configPath, "config", "", "path to server config (default: discover server.yaml)")

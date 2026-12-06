@@ -91,8 +91,8 @@ func writePEM(t *testing.T, path, typ string, der []byte) {
 func TestTLSServerWithRelativePaths(t *testing.T) {
 	dir := t.TempDir()
 	_, _, caFile := makeCerts(t, dir)
-	devA, cliA := newDevice(t)
-	devB, cliB := newDevice(t)
+	devA, _ := newDevice(t)
+	_, cliB := newDevice(t)
 
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("tls-A"))
@@ -106,16 +106,7 @@ server:
   tls:
     cert_file: "%s"
     key_file: "%s"
-devices:
-  - id: "%s"
-    token: "%s"
-    permissions:
-      allowed_owners: ["*"]
-  - id: "%s"
-    token: "%s"
-    permissions:
-      allowed_owners: ["*"]
-`, filepath.Base(dir+"/server.pem"), filepath.Base(dir+"/server-key.pem"), devA.ID, devA.Token, devB.ID, devB.Token)
+`, filepath.Base(dir+"/server.pem"), filepath.Base(dir+"/server-key.pem"))
 	serverPath := filepath.Join(dir, "server.yaml")
 	if err := os.WriteFile(serverPath, []byte(serverYAML), 0o600); err != nil {
 		t.Fatal(err)
@@ -146,9 +137,7 @@ devices:
 	url := "wss://" + srv.Addr().String() + "/znet"
 	clientYAML := fmt.Sprintf(`
 device:
-  id: "%s"
-  name: "A"
-  token: "%s"
+  name: "%s"
 server:
   url: "%s"
   tls:
@@ -156,8 +145,7 @@ server:
 publish:
   - name: "web"
     target: "%s"
-    access: "public"
-`, cliA.ID, cliA.Token, url, filepath.Base(caFile), strings.TrimPrefix(target.URL, "http://"))
+`, devA, url, filepath.Base(caFile), strings.TrimPrefix(target.URL, "http://"))
 	clientPath := filepath.Join(dir, "client-a.yaml")
 	if err := os.WriteFile(clientPath, []byte(clientYAML), 0o600); err != nil {
 		t.Fatal(err)
@@ -175,7 +163,7 @@ publish:
 
 	cfgB := clientConfig(cliB, url)
 	cfgB.Server.TLS.CAFile = caFile
-	cfgB.Mappings = []config.Mapping{{ID: "m", Listen: "127.0.0.1:0", Device: devA.ID, Service: "web"}}
+	cfgB.Mappings = []config.Mapping{{ID: "m", Listen: "127.0.0.1:0", Device: devA, Service: "web"}}
 	b := clientcore.New(cfgB, quiet())
 	if err := b.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -209,9 +197,9 @@ func TestTLSCertificateReload(t *testing.T) {
 	dir2 := t.TempDir()
 	cert2, key2, ca2 := makeCerts(t, dir2)
 
-	dev1, cli1 := newDevice(t)
-	dev2, cli2 := newDevice(t)
-	dev3, cli3 := newDevice(t)
+	_, cli1 := newDevice(t)
+	_, cli2 := newDevice(t)
+	_, cli3 := newDevice(t)
 
 	serverYAML := fmt.Sprintf(`
 server:
@@ -220,14 +208,7 @@ server:
   tls:
     cert_file: "%s"
     key_file: "%s"
-devices:
-  - id: "%s"
-    token: "%s"
-  - id: "%s"
-    token: "%s"
-  - id: "%s"
-    token: "%s"
-`, cert1, key1, dev1.ID, dev1.Token, dev2.ID, dev2.Token, dev3.ID, dev3.Token)
+`, cert1, key1)
 	serverPath := filepath.Join(dir, "server.yaml")
 	if err := os.WriteFile(serverPath, []byte(serverYAML), 0o600); err != nil {
 		t.Fatal(err)

@@ -16,7 +16,6 @@ const initial = computed<Partial<ConfigInput>>(() => {
   const c = cfg.value as CoreConfig | null
   return {
     server_url: c?.server?.url ?? '',
-    device_id: c?.device?.id ?? '',
     device_name: c?.device?.name ?? '',
     log_level: c?.log?.level ?? 'info',
     log_format: c?.log?.format ?? '',
@@ -33,9 +32,8 @@ function rows(): Row[] {
   if (!c) return []
   const pub = c.publish ?? []
   return [
-    { k: '设备 ID', v: c.device?.id ?? '—' },
     { k: '设备名称', v: c.device?.name ?? '—' },
-    { k: '连接凭证', v: c.device?.token || '未设置' },
+    { k: '服务端密码', v: c.device?.password || '未设置' },
     { k: '服务器地址', v: c.server?.url ?? '—' },
     { k: '连接超时', v: c.server?.connect_timeout ?? '—' },
     { k: '心跳间隔', v: c.server?.heartbeat_interval ?? '—' },
@@ -126,7 +124,7 @@ const coreStopped = computed(() => store.core === 'stopped')
       <div v-if="editing" class="card-body">
         <ConfigForm
           :initial="initial"
-          :token-masked="!!cfg?.device?.token"
+          :token-masked="!!cfg?.device?.password"
           :saving="saving"
           submit-text="保存并重连"
           @submit="onSave"
@@ -152,13 +150,12 @@ const coreStopped = computed(() => store.core === 'stopped')
       <div class="card-body tight">
         <table v-if="cfg?.publish?.length">
           <thead>
-            <tr><th>名称</th><th>目标</th><th>访问</th><th>描述</th></tr>
+            <tr><th>名称</th><th>目标</th><th>描述</th></tr>
           </thead>
           <tbody>
             <tr v-for="p in cfg.publish" :key="p.name">
               <td><strong>{{ p.name }}</strong></td>
               <td class="mono">{{ p.target }}</td>
-              <td>{{ p.access }}</td>
               <td class="dim">{{ p.description ?? '—' }}</td>
             </tr>
           </tbody>

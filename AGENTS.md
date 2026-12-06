@@ -43,12 +43,10 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 
 - 入口：`cmd/netrelay-server`。构建用 `CGO_ENABLED=0 -trimpath`，通过 ldflags 注入 `internal/version` 的 Version/Commit/BuildTime。
 - 二进制有隐藏子命令（在 `-config` 之前解析）：
-  - `netrelay-server gen-token`：生成设备 Token。
-  - `netrelay-server gen-device`：生成 device_id + token。
   - `netrelay-server -version`：打印版本 JSON。
 - 运行：`netrelay-server`（自动查找 `server.yaml` / `server.local.yaml` / `configs/*.yaml`）或 `netrelay-server -config <path>`。
 - 连接密码配置在服务端 YAML 的 `server.password`；留空表示免凭证。
-- `SIGHUP` 热重载证书、设备配置（Token/ACL）与 `server.password`，等价管理接口的 `POST /reload`。
+- `SIGHUP` 热重载证书与 `server.password`，等价管理接口的 `POST /reload`。设备与服务是纯内存态，重启即清空。
 
 ## 配置约定
 
@@ -58,7 +56,7 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 - 服务端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `server.yaml` / `server.local.yaml` / `configs/server*.yaml` > 可执行文件同目录 > `~/.config/netrelay/server.yaml`。
 - 客户端配置查找顺序：`NETRELAY_CONFIG` > `--config <path>` > 可执行文件同目录 / 当前目录 `client.yaml` > `~/.config/netrelay/client.yaml`。
 - 客户端连接凭证可选；为空表示免凭证，填写时对应服务端 `server.password`。
-- 密码/Token 不落日志；`config.get` 返回时掩码为 `***`。
+- 密码不落日志；`config.get` 返回时掩码为 `***`。
 - 本地配置与密钥（`configs/*.local.yaml`、`*.key`、`*.pem`）被 `.gitignore` 忽略，别提交。
 
 ## CI / 发布

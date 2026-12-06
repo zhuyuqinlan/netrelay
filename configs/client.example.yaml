@@ -1,17 +1,17 @@
-# NetRelay 桌面客户端示例配置（B 角色：既发布自己的服务，也映射 A 的服务）。
+# NetRelay 客户端示例配置（B 角色：既发布自己的服务，也映射 A 的服务）。
 # 未知字段会导致启动失败；环境变量占位符会在解析前展开。
-# 连接凭证可选：对应服务端配置文件的 `server.password`。
+# 设备 ID 由服务端分配，客户端只需配置设备名称；设备名用于被其他客户端引用。
+# 服务端密码可选：对应服务端配置文件的 `server.password`。
 # ca_file 的相对路径相对于本文件所在目录解析。
 
 device:
-  id: "dev_q2g3octfbmytrpbli2q4cecyau"
   name: "B-laptop"
-  # 连接凭证可选：服务端设置了共享密码时填写相同密码，否则留空。
-  token: ""
 
 server:
   # 服务端直接终止 TLS 时用 wss://；前置反向代理终止 TLS 时也可用 wss:// 指向代理。
   url: "wss://relay.example.com:32920/znet"
+  # 服务端设置了 shared password 时填写相同值，否则留空。
+  password: ""
   connect_timeout: 10s
   tls:
     ca_file: ""                    # 空 = 系统根证书；可写相对路径
@@ -26,12 +26,11 @@ server:
 publish:
   - name: "echo"
     target: "127.0.0.1:9090"
-    access: "allowlist"
-    allowed_devices: ["dev_bgreabmrhp5yjsi2mfqe3f2giy"]
     description: "B 的本地 echo 服务"
 
 mappings:
+  # device 填目标设备的名称；留空表示映射本机发布的服务。
   - id: "map-home-web"
     listen: "127.0.0.1:18080"
-    device: "dev_bgreabmrhp5yjsi2mfqe3f2giy"
+    device: "A-laptop"
     service: "web"

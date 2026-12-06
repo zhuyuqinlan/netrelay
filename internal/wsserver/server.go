@@ -53,7 +53,7 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	reg := registry.New(cfg.Devices, cfg.Server.Limits.MaxServicesPerDevice)
+	reg := registry.New()
 	h := relay.New(reg, int64(cfg.Server.Limits.MaxStreamsGlobal), log)
 	return &Server{
 		cfg:      cfg,
@@ -152,21 +152,11 @@ func (s *Server) ReloadConfig(path string) error {
 			return err
 		}
 	}
-	removed := s.reg.ApplyDevices(cfg.Devices, cfg.Server.Limits.MaxServicesPerDevice)
-	s.mu.Lock()
-	s.cfg.Devices = cfg.Devices
 	// 新密码只影响后续连接，已建立的会话保持有效。
+	s.mu.Lock()
 	s.cfg.Server.Password = cfg.Server.Password
 	s.mu.Unlock()
-	for _, sess := range removed {
-		_ = sess.SendControl(protocol.TypeGoodbye, protocol.Goodbye{
-			Code:    4004,
-			Reason:  "device_removed",
-			Message: "device removed from configuration",
-		})
-		_ = sess.Close()
-	}
-	s.log.Info("wss: configuration reloaded", "devices", len(cfg.Devices), "removed_sessions", len(removed))
+	s.log.Info("wss: configuration reloaded")
 	return nil
 }
 
@@ -241,8 +231,21 @@ func (s *Server) Close(ctx context.Context) error {
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet || !websocket.IsWebSocketUpgrade(r) {
-		http.Error(w, "upgrade required", http.StatusUpgradeRequired)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed: use a WebSocket GET request", http.StatusMethodNotAllowed)
+		return
+	}
+	if !websocket.IsWebSocketUpgrade(r) {
+		// 普通 HTTP 访问时给出明确提示，避免用户误以为服务端故障。
+		w.Header().Set("Upgrade", "websocket")
+		w.Header().Set("Connection", "Upgrade")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusUpgradeRequired)
+		_, _ = w.Write([]byte("netrelay: WebSocket upgrade required.\n" +
+			"此端点仅接受 WebSocket 连接，普通的 HTTP 访问无法使用。\n" +
+			"请使用 WebSocket 客户端连接 wss://<host>:<port>" + s.cfg.Server.Path + "\n" +
+			"并要求子协议 " + protocol.SubProtocol + "。\n"))
 		return
 	}
 	if !hasSubProtocol(r, protocol.SubProtocol) {
@@ -281,15 +284,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		ChallengeTTL:      s.cfg.Server.Auth.ChallengeTTL.D(),
 		HeartbeatInterval: s.cfg.Server.Heartbeat.Interval.D(),
 		Limits:            limits,
-		DeviceLookup: func(id string) (handshake.Device, bool) {
-			info, ok := s.reg.Lookup(id)
-			if !ok {
-				return handshake.Device{}, false
-			}
-			return handshake.Device{ID: info.ID, Name: info.Name, Token: info.Token}, true
-		},
-		Password: s.authPassword(),
-		Logger:   s.log,
+		Password:          s.authPassword(),
+		Logger:            s.log,
 	})
 	if err != nil {
 		s.limiter.Fail(ip)
@@ -299,8 +295,20 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	s.limiter.Success(ip)
 
-	// 未在配置中列出的设备按默认权限自动登记（共享密码/免凭证模式）。
-	s.reg.EnsureDevice(res.DeviceID, res.DeviceName, s.cfg.Server.Limits.MaxServicesPerDevice)
+	// 同名设备接管不占用新的设备名额。
+	if max := s.cfg.Server.Limits.MaxDevices; max > 0 {
+		if _, sameName := s.reg.IDByName(res.DeviceName); !sameName {
+			if s.reg.Counts().OnlineDevices >= max {
+				_ = wc.WriteControlFrame(protocol.TypeError, protocol.Error{
+					Code:    int(protocol.CodeLimitExceeded),
+					Message: "server device limit reached",
+					Fatal:   true,
+				})
+				wc.Close()
+				return
+			}
+		}
+	}
 
 	sess := session.New(wc, session.Config{
 		Side:             session.ServerSide,
@@ -314,11 +322,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	sess.SetControlHandler(s.relay.HandleControl)
 	sess.SetOpenHandler(s.relay.HandleOpen)
 
-	old, err := s.reg.Bind(res.DeviceID, sess, s.cfg.Server.AllowTakeover)
+	old, err := s.reg.Register(res.DeviceID, res.DeviceName, sess, s.cfg.Server.Limits.MaxServicesPerDevice, s.cfg.Server.AllowTakeover)
 	if err != nil {
 		_ = wc.WriteControlFrame(protocol.TypeError, protocol.Error{
-			Code:    int(protocol.CodeLimitExceeded),
-			Message: "device already connected",
+			Code:    int(protocol.CodeConflict),
+			Message: "device name already connected",
 			Fatal:   true,
 		})
 		wc.Close()

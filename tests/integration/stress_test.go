@@ -28,12 +28,12 @@ func TestStress100Streams1MiB(t *testing.T) {
 	defer f.close(t)
 
 	cfgA := clientConfig(cliA, f.url)
-	cfgA.Publish = []config.Publish{{Name: "raw", Target: ln.Addr().String(), Access: "public"}}
+	cfgA.Publish = []config.Publish{{Name: "raw", Target: ln.Addr().String()}}
 	a := f.addClient(t, cfgA)
 	waitReady(t, a)
 
 	cfgB := clientConfig(cliB, f.url)
-	cfgB.Mappings = []config.Mapping{{ID: "raw", Listen: "127.0.0.1:0", Device: devA.ID, Service: "raw"}}
+	cfgB.Mappings = []config.Mapping{{ID: "raw", Listen: "127.0.0.1:0", Device: devA, Service: "raw"}}
 	b := f.addClient(t, cfgB)
 	waitReady(t, b)
 	addr := b.MappingAddr("raw")

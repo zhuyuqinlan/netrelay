@@ -29,7 +29,7 @@ func TestRuntimeMappingCRUD(t *testing.T) {
 	defer f.close(t)
 
 	cfgA := clientConfig(cliA, f.url)
-	cfgA.Publish = []config.Publish{{Name: "dyn", Target: trimHTTP(target.URL), Access: "public"}}
+	cfgA.Publish = []config.Publish{{Name: "dyn", Target: trimHTTP(target.URL)}}
 	a := f.addClient(t, cfgA)
 	waitReady(t, a)
 
@@ -40,7 +40,7 @@ func TestRuntimeMappingCRUD(t *testing.T) {
 	info, err := b.AddMapping(config.Mapping{
 		ID:      "dyn-map",
 		Listen:  "127.0.0.1:0",
-		Device:  devA.ID,
+		Device:  devA,
 		Service: "dyn",
 	})
 	if err != nil {
@@ -53,7 +53,7 @@ func TestRuntimeMappingCRUD(t *testing.T) {
 		t.Fatalf("mapping request: %q %v", body, err)
 	}
 
-	if _, err := b.AddMapping(config.Mapping{ID: "dyn-map", Listen: "127.0.0.1:0", Device: devA.ID, Service: "dyn"}); err == nil {
+	if _, err := b.AddMapping(config.Mapping{ID: "dyn-map", Listen: "127.0.0.1:0", Device: devA, Service: "dyn"}); err == nil {
 		t.Fatal("duplicate mapping id should fail")
 	}
 
@@ -105,14 +105,14 @@ func TestRuntimePublishUnpublish(t *testing.T) {
 	waitReady(t, a)
 
 	cfgB := clientConfig(cliB, f.url)
-	cfgB.Mappings = []config.Mapping{{ID: "rt", Listen: "127.0.0.1:0", Device: devA.ID, Service: "rt"}}
+	cfgB.Mappings = []config.Mapping{{ID: "rt", Listen: "127.0.0.1:0", Device: devA, Service: "rt"}}
 	b := f.addClient(t, cfgB)
 	waitReady(t, b)
 	addr := b.MappingAddr("rt")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := a.Publish(ctx, config.Publish{Name: "rt", Target: trimHTTP(target.URL), Access: "public"}); err != nil {
+	if err := a.Publish(ctx, config.Publish{Name: "rt", Target: trimHTTP(target.URL)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -139,7 +139,7 @@ func TestRuntimePublishUnpublish(t *testing.T) {
 	}
 
 	st := a.Status()
-	if !st.Online || st.DeviceID != devA.ID || st.SessionID == "" {
+	if !st.Online || st.DeviceID == "" || st.SessionID == "" {
 		t.Fatalf("unexpected status: %+v", st)
 	}
 	if st.Published != 0 {

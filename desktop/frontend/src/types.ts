@@ -27,8 +27,6 @@ export interface DeviceInfo {
   client_version?: string
 }
 
-export type ServiceAccess = 'public' | 'allowlist' | 'private'
-
 export interface ServiceInfo {
   service_id: string
   device_id: string
@@ -36,7 +34,6 @@ export interface ServiceInfo {
   name: string
   protocol: string
   description?: string
-  access: ServiceAccess | string
   online: boolean
   updated_at: string
 }
@@ -63,7 +60,7 @@ export interface LogEntry {
 export interface CoreConfig {
   configured?: boolean
   error?: string
-  device?: { id?: string; name?: string; token?: string }
+  device?: { name?: string; password?: string }
   server?: {
     url?: string
     connect_timeout?: string
@@ -89,40 +86,28 @@ export interface ConfigState {
 /** 首次配置/设置页保存所需的输入 */
 export interface ConfigInput {
   server_url: string
-  device_id: string
   device_name: string
-  device_token: string
+  server_password: string
   log_level?: string
   log_format?: string
-}
-
-/** 新生成的设备凭据 */
-export interface DeviceCredentials {
-  device_id: string
-  token: string
 }
 
 export interface PublishEntry {
   name: string
   target: string
-  access: ServiceAccess | string
-  allowed_devices?: string[]
   description?: string
 }
-
-export type Access = 'public' | 'allowlist' | 'private'
 
 export interface PublishParams {
   name: string
   target: string
-  access: Access
-  allowed_devices?: string[]
   description?: string
 }
 
 export interface MappingAddParams {
   id: string
   listen: string
+  /** 目标设备名称（不是设备 ID） */
   device: string
   service: string
   enabled?: boolean

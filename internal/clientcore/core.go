@@ -52,6 +52,7 @@ type Core struct {
 
 	mu          sync.RWMutex
 	sess        *session.Session
+	deviceID    string // 服务端在握手时分配的临时设备 ID
 	services    map[string]protocol.ServiceInfo
 	byName      map[string]string
 	devices     []protocol.DeviceInfo
@@ -62,7 +63,8 @@ type Core struct {
 	// 且不在等待网络响应期间持有 pubMu，避免与读循环中的 handleOpen 死锁。
 	pubMu     sync.RWMutex
 	pubOpMu   sync.Mutex
-	published map[string]config.Publish
+	published map[string]config.Publish // 服务名 -> 发布配置
+	serviceID map[string]string         // 服务名 -> 当前会话内的服务 ID
 
 	// mapMu 保护映射列表及其监听器。
 	mapMu    sync.Mutex
@@ -87,17 +89,17 @@ func New(cfg *config.Client, log *slog.Logger) *Core {
 	}
 	c := &Core{
 		cfg:       cfg,
-		log:       log.With("device", cfg.Device.ID),
+		log:       log.With("device", cfg.Device.Name),
 		services:  make(map[string]protocol.ServiceInfo),
 		byName:    make(map[string]string),
 		published: make(map[string]config.Publish),
+		serviceID: make(map[string]string),
 		pending:   make(map[uint64]chan rpcResult),
 		ready:     make(chan struct{}),
 		closed:    make(chan struct{}),
 	}
 	for _, p := range cfg.Publish {
-		id := protocol.ServiceID(cfg.Device.ID, p.Name)
-		c.published[id] = p
+		c.published[p.Name] = p
 	}
 	return c
 }
@@ -244,9 +246,8 @@ func (c *Core) connectAndServe(ctx context.Context) error {
 		return err
 	}
 	res, err := handshake.Client(dialCtx, wc, handshake.ClientConfig{
-		DeviceID:      c.cfg.Device.ID,
 		DeviceName:    c.cfg.Device.Name,
-		Token:         c.cfg.Device.Token,
+		Password:      c.cfg.Server.Password,
 		ClientVersion: version.Version,
 	})
 	if err != nil {
@@ -269,6 +270,9 @@ func (c *Core) connectAndServe(ctx context.Context) error {
 	sess.SetOpenHandler(c.handleOpen)
 	sess.Start()
 
+	c.mu.Lock()
+	c.deviceID = res.DeviceID
+	c.mu.Unlock()
 	c.setSession(sess, nil)
 	c.touchConnected(time.Now())
 	c.log.Info("client: connected", "session", res.SessionID)
@@ -297,6 +301,7 @@ func (c *Core) connectAndServe(ctx context.Context) error {
 	c.mu.Lock()
 	if c.sess == sess {
 		c.sess = nil
+		c.deviceID = ""
 	}
 	c.mu.Unlock()
 	_ = sess.Close()
@@ -406,13 +411,11 @@ func (c *Core) publishAll(ctx context.Context, sess *session.Session) error {
 	for _, p := range pubs {
 		id, ch := c.newCall()
 		req := protocol.ServicePublish{
-			ReqID:          id,
-			Name:           p.Name,
-			Protocol:       "tcp",
-			Target:         p.Target,
-			Access:         p.Access,
-			AllowedDevices: p.AllowedDevices,
-			Description:    p.Description,
+			ReqID:       id,
+			Name:        p.Name,
+			Protocol:    "tcp",
+			Target:      p.Target,
+			Description: p.Description,
 		}
 		if err := sess.SendControl(protocol.TypeServicePublish, req); err != nil {
 			return err
@@ -429,6 +432,9 @@ func (c *Core) publishAll(ctx context.Context, sess *session.Session) error {
 		if err := protocol.DecodePayload(res.payload, &ok); err != nil {
 			return err
 		}
+		c.pubMu.Lock()
+		c.serviceID[ok.Name] = ok.ServiceID
+		c.pubMu.Unlock()
 		c.log.Info("client: service published", "service", ok.Name, "id", ok.ServiceID, "state", ok.State)
 	}
 	return firstErr
@@ -458,7 +464,7 @@ func (c *Core) refreshServices(ctx context.Context, sess *session.Session) error
 		}
 		for _, svc := range list.Services {
 			seen[svc.ServiceID] = svc
-			byName[svc.DeviceID+"\x00"+svc.Name] = svc.ServiceID
+			byName[svc.DeviceName+"\x00"+svc.Name] = svc.ServiceID
 		}
 		if list.NextOffset == nil {
 			break
@@ -472,8 +478,11 @@ func (c *Core) refreshServices(ctx context.Context, sess *session.Session) error
 	return nil
 }
 
-func (c *Core) resolve(ctx context.Context, sess *session.Session, deviceID, name string) (string, error) {
-	key := deviceID + "\x00" + name
+func (c *Core) resolve(ctx context.Context, sess *session.Session, deviceName, name string) (string, error) {
+	if deviceName == "" {
+		deviceName = c.cfg.Device.Name
+	}
+	key := deviceName + "\x00" + name
 	c.mu.RLock()
 	id := c.byName[key]
 	c.mu.RUnlock()
@@ -487,7 +496,7 @@ func (c *Core) resolve(ctx context.Context, sess *session.Session, deviceID, nam
 	id = c.byName[key]
 	c.mu.RUnlock()
 	if id == "" {
-		return "", fmt.Errorf("client: service %s/%s not found", deviceID, name)
+		return "", fmt.Errorf("client: service %s/%s not found", deviceName, name)
 	}
 	return id, nil
 }
@@ -532,10 +541,21 @@ func (c *Core) handleLocal(m *Mapping, mcfg config.Mapping, conn net.Conn) {
 		c.log.Warn("mapping: resolve", "mapping", m.ID, "err", err)
 		return
 	}
-	st, err := sess.OpenStream(ctx, protocol.OpenStream{
-		ServiceID: serviceID,
-		MappingID: m.ID,
-	})
+	open := func(id string) (*session.Stream, error) {
+		return sess.OpenStream(ctx, protocol.OpenStream{
+			ServiceID: id,
+			MappingID: m.ID,
+		})
+	}
+	st, err := open(serviceID)
+	if err != nil && isStaleService(err) {
+		// 目标设备可能已重连并拿到新的服务 ID：刷新列表后重试一次。
+		if rerr := c.refreshServices(ctx, sess); rerr == nil {
+			if id, rerr := c.resolve(ctx, sess, mcfg.Device, mcfg.Service); rerr == nil {
+				st, err = open(id)
+			}
+		}
+	}
 	if err != nil {
 		c.log.Warn("mapping: open stream", "mapping", m.ID, "err", err)
 		return
@@ -545,7 +565,7 @@ func (c *Core) handleLocal(m *Mapping, mcfg config.Mapping, conn net.Conn) {
 
 func (c *Core) handleOpen(_ *session.Session, st *session.Stream, open protocol.OpenStream) {
 	c.pubMu.RLock()
-	pub, ok := c.published[open.ServiceID]
+	pub, ok := c.published[open.ServiceName]
 	c.pubMu.RUnlock()
 	if !ok {
 		_ = st.Reject(protocol.CodeNotFound, "service not published")
@@ -564,4 +584,16 @@ func (c *Core) handleOpen(_ *session.Session, st *session.Stream, open protocol.
 	}
 	c.log.Info("client: inbound stream", "service", pub.Name, "from", open.OriginDeviceID, "stream", st.ID())
 	relay.Pipe(conn, st)
+}
+
+// isStaleService 判断打开失败是否可能因为缓存的服务 ID 过期。
+func isStaleService(err error) bool {
+	var rej *session.RejectError
+	if errors.As(err, &rej) {
+		switch rej.Code {
+		case protocol.CodeNotFound, protocol.CodeOffline:
+			return true
+		}
+	}
+	return false
 }

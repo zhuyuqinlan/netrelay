@@ -5,10 +5,8 @@ import Icon from '../components/Icon.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { coreRequest } from '../api'
 import { refreshConfigAndLists, setError, store } from '../store'
-import type { Access, PublishEntry, PublishParams } from '../types'
+import type { PublishEntry, PublishParams } from '../types'
 import { formatRelative } from '../format'
-
-const accessLabel: Record<string, string> = { public: '公开', allowlist: '白名单', private: '私有' }
 
 // ---------- 我发布的服务：从配置 publish 推导 ----------
 interface PublishedRow extends PublishEntry {
@@ -33,21 +31,14 @@ const accessible = computed(() => store.services.filter((s) => s.device_id !== s
 const offline = computed(() => !store.status?.online)
 
 // ---------- 发布表单 ----------
-const form = reactive<PublishParams>({ name: '', target: '', access: 'public', allowed_devices: [], description: '' })
-const allowlistText = ref('')
-const errors = reactive<{ name?: string; target?: string; allowed_devices?: string }>({})
+const form = reactive<PublishParams>({ name: '', target: '', description: '' })
+const errors = reactive<{ name?: string; target?: string }>({})
 const submitting = ref(false)
 
 function validate(): boolean {
   errors.name = form.name.trim() ? undefined : '请输入服务名称'
   errors.target = form.target.trim() ? undefined : '请输入本地目标地址'
-  if (form.access === 'allowlist') {
-    const list = allowlistText.value.split(/[\s,;]+/).filter(Boolean)
-    errors.allowed_devices = list.length ? undefined : '白名单模式至少需要一个设备 ID'
-  } else {
-    errors.allowed_devices = undefined
-  }
-  return !errors.name && !errors.target && !errors.allowed_devices
+  return !errors.name && !errors.target
 }
 
 async function submit(): Promise<void> {
@@ -57,18 +48,14 @@ async function submit(): Promise<void> {
     const params: PublishParams = {
       name: form.name.trim(),
       target: form.target.trim(),
-      access: form.access,
       description: form.description?.trim() || undefined,
     }
-    if (form.access === 'allowlist') params.allowed_devices = allowlistText.value.split(/[\s,;]+/).filter(Boolean)
     await coreRequest('services.publish', params)
     // 刷新配置与服务列表
     await refreshConfigAndLists()
     form.name = ''
     form.target = ''
     form.description = undefined
-    allowlistText.value = ''
-    form.access = 'public'
   } catch (err) {
     setError(err)
   } finally {
@@ -92,10 +79,6 @@ async function doRevoke(): Promise<void> {
     revoking.value = false
     revokeTarget.value = null
   }
-}
-
-function selectAccess(a: Access): void {
-  form.access = a
 }
 </script>
 
@@ -130,7 +113,6 @@ function selectAccess(a: Access): void {
               <th>名称</th>
               <th>提供设备</th>
               <th>协议</th>
-              <th>访问</th>
               <th>状态</th>
               <th>更新时间</th>
               <th>描述</th>
@@ -141,7 +123,6 @@ function selectAccess(a: Access): void {
               <td><strong>{{ s.name }}</strong></td>
               <td>{{ s.device_name }}</td>
               <td class="mono">{{ s.protocol }}</td>
-              <td><Chip :tone="s.access === 'public' ? 'accent' : s.access === 'allowlist' ? 'warn' : 'muted'" :dot="false">{{ accessLabel[s.access] ?? s.access }}</Chip></td>
               <td><Chip :tone="s.online ? 'ok' : 'muted'">{{ s.online ? '在线' : '离线' }}</Chip></td>
               <td class="dim">{{ formatRelative(s.updated_at) }}</td>
               <td class="dim">{{ s.description ?? '—' }}</td>
@@ -167,8 +148,6 @@ function selectAccess(a: Access): void {
             <tr>
               <th>名称</th>
               <th>本地目标</th>
-              <th>访问</th>
-              <th>白名单设备</th>
               <th>状态</th>
               <th>描述</th>
               <th><span class="sr">操作</span></th>
@@ -178,13 +157,6 @@ function selectAccess(a: Access): void {
             <tr v-for="p in published" :key="p.name">
               <td><strong>{{ p.name }}</strong></td>
               <td class="mono">{{ p.target }}</td>
-              <td><Chip :tone="p.access === 'public' ? 'accent' : p.access === 'allowlist' ? 'warn' : 'muted'" :dot="false">{{ accessLabel[p.access] ?? p.access }}</Chip></td>
-              <td class="mono dim" style="max-width: 260px">
-                <template v-if="p.allowed_devices?.length">
-                  <code v-for="d in p.allowed_devices" :key="d" class="id-cell" :title="d" style="margin-right: 6px">{{ d }}</code>
-                </template>
-                <template v-else>—</template>
-              </td>
               <td><Chip :tone="offline ? 'muted' : p.online ? 'ok' : 'warn'" :dot="false">{{ offline ? '离线' : p.online ? '在线' : '已发布' }}</Chip></td>
               <td class="dim">{{ p.description ?? '—' }}</td>
               <td style="text-align: right">
@@ -222,22 +194,8 @@ function selectAccess(a: Access): void {
             <span v-else class="hint">host:port，本机可访问的地址</span>
           </div>
           <div class="field">
-            <label>访问控制</label>
-            <div class="toolbar" role="radiogroup" aria-label="访问控制">
-              <button v-for="a in (['public', 'allowlist', 'private'] as Access[])" :key="a" type="button" class="btn sm" :class="{ primary: form.access === a }" role="radio" :aria-checked="form.access === a" @click="selectAccess(a)">
-                {{ accessLabel[a] }}
-              </button>
-            </div>
-          </div>
-          <div class="field">
             <label for="pub-desc">描述</label>
             <input id="pub-desc" v-model="form.description" type="text" placeholder="可选" />
-          </div>
-          <div v-if="form.access === 'allowlist'" class="field" style="grid-column: 1 / -1">
-            <label for="pub-allow">允许访问的设备 ID</label>
-            <input id="pub-allow" v-model="allowlistText" type="text" placeholder="用逗号或空格分隔，如 dev_xxx dev_yyy" :aria-invalid="!!errors.allowed_devices" />
-            <span v-if="errors.allowed_devices" class="invalid">{{ errors.allowed_devices }}</span>
-            <span v-else class="hint">仅这些设备可以访问该服务</span>
           </div>
         </div>
         <div class="form-actions">

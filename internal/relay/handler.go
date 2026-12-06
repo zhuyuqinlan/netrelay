@@ -190,10 +190,6 @@ func (h *Handler) HandleOpen(s *session.Session, inbound *session.Stream, open p
 		h.reject(inbound, protocol.CodeNotFound, "service not found")
 		return
 	}
-	if !h.reg.CanAccess(s.DeviceID(), svc) {
-		h.reject(inbound, protocol.CodeForbidden, "access denied")
-		return
-	}
 	target, ok := h.reg.Session(svc.DeviceID)
 	if !ok {
 		h.reject(inbound, protocol.CodeOffline, "service owner is offline")

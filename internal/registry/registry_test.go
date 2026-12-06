@@ -3,58 +3,95 @@ package registry
 import (
 	"testing"
 
-	"github.com/zhuyuqinlan/netrelay/internal/config"
 	"github.com/zhuyuqinlan/netrelay/internal/protocol"
+	"github.com/zhuyuqinlan/netrelay/internal/session"
 )
 
-func testDevice(id, token string, owners ...string) config.ServerDevice {
-	return config.ServerDevice{
-		ID:    id,
-		Name:  id,
-		Token: token,
-		Permissions: config.Permissions{
-			AllowedOwners: owners,
-		},
+func TestRegisterBindTakeoverAndUnbind(t *testing.T) {
+	reg := New()
+	s1 := &session.Session{}
+	s2 := &session.Session{}
+
+	if _, err := reg.Register("dev_a", "A", s1, 4, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.IDByName("A"); !ok {
+		t.Fatal("A should be registered by name")
+	}
+	if id, ok := reg.IDByName("A"); !ok || id != "dev_a" {
+		t.Fatalf("IDByName = %q, %v", id, ok)
+	}
+
+	// 同名连接默认接管，返回旧会话。
+	old, err := reg.Register("dev_a2", "A", s2, 4, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old != s1 {
+		t.Fatal("expected old session to be returned for takeover")
+	}
+	if id, _ := reg.IDByName("A"); id != "dev_a2" {
+		t.Fatalf("A should now map to dev_a2, got %q", id)
+	}
+
+	// 关闭接管开关时拒绝同名连接。
+	if _, err := reg.Register("dev_a3", "A", &session.Session{}, 4, false); err != ErrTakeover {
+		t.Fatalf("expected ErrTakeover, got %v", err)
+	}
+
+	if !reg.Unbind("dev_a2", s2) {
+		t.Fatal("unbind should succeed")
+	}
+	if _, ok := reg.IDByName("A"); ok {
+		t.Fatal("A should be removed after unbind")
+	}
+	if c := reg.Counts(); c.Devices != 0 {
+		t.Fatalf("unexpected counts: %+v", c)
 	}
 }
 
-func TestApplyDevicesUpdatesPermissionsAndServices(t *testing.T) {
-	a := testDevice("dev_a", "tok-a", "*")
-	b := testDevice("dev_b", "tok-b", "dev_other")
+func TestPublishAndListServices(t *testing.T) {
+	reg := New()
+	s := &session.Session{}
+	if _, err := reg.Register("dev_a", "A", s, 2, true); err != nil {
+		t.Fatal(err)
+	}
 
-	reg := New([]config.ServerDevice{a, b}, 4)
-	svc, _, err := reg.Publish(a.ID, protocol.ServicePublish{
-		Name:           "web",
-		Target:         "127.0.0.1:8080",
-		Access:         "public",
-		AllowedDevices: []string{},
+	svc, state, err := reg.Publish("dev_a", protocol.ServicePublish{
+		Name:   "web",
+		Target: "127.0.0.1:8080",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reg.CanAccess(b.ID, svc) {
-		t.Fatal("B should not access before ACL update")
+	if state != "published" {
+		t.Fatalf("state = %q", state)
 	}
 
-	// 把 B 的设备级 allowed_owners 改为 *。
-	removed := reg.ApplyDevices([]config.ServerDevice{a, testDevice("dev_b", "tok-b2", "*")}, 4)
-	if len(removed) != 0 {
-		t.Fatalf("unexpected removed sessions: %d", len(removed))
-	}
-	if !reg.CanAccess(b.ID, svc) {
-		t.Fatal("B should access after ACL update")
-	}
-	info, ok := reg.Lookup(b.ID)
-	if !ok || info.Token != "tok-b2" {
-		t.Fatalf("token not updated: %+v", info)
+	list := reg.ListServices("dev_a", true)
+	if len(list) != 1 || list[0].ServiceID != svc.ID || list[0].DeviceName != "A" {
+		t.Fatalf("unexpected services: %+v", list)
 	}
 
-	// 删除 A 后，其服务应从注册表消失。
-	reg.ApplyDevices([]config.ServerDevice{testDevice("dev_b", "tok-b2", "*")}, 4)
+	// 超出 max_services 应失败。
+	if _, _, err := reg.Publish("dev_a", protocol.ServicePublish{Name: "web2", Target: "127.0.0.1:8081"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := reg.Publish("dev_a", protocol.ServicePublish{Name: "web3", Target: "127.0.0.1:8082"}); err == nil {
+		t.Fatal("expected too many services error")
+	}
+
+	if err := reg.Unpublish("dev_a", svc.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := reg.Service(svc.ID); ok {
-		t.Fatal("service of removed device should be deleted")
+		t.Fatal("service should be gone")
 	}
-	if c := reg.Counts(); c.Devices != 1 || c.Services != 0 {
-		t.Fatalf("unexpected counts: %+v", c)
+
+	if !reg.Unbind("dev_a", s) {
+		t.Fatal("unbind should succeed")
+	}
+	if len(reg.ListServices("dev_a", true)) != 0 {
+		t.Fatal("services of unbound device should be removed")
 	}
 }

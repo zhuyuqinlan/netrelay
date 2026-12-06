@@ -34,22 +34,22 @@ func TestBidirectionalPublishAndMultiServiceAccess(t *testing.T) {
 
 	cfgA := clientConfig(cliA, f.url)
 	cfgA.Publish = []config.Publish{
-		{Name: "one", Target: trimHTTP(ta1.URL), Access: "public"},
-		{Name: "two", Target: trimHTTP(ta2.URL), Access: "public"},
+		{Name: "one", Target: trimHTTP(ta1.URL)},
+		{Name: "two", Target: trimHTTP(ta2.URL)},
 	}
 	cfgA.Mappings = []config.Mapping{
-		{ID: "to-b", Listen: "127.0.0.1:0", Device: devB.ID, Service: "svcb"},
+		{ID: "to-b", Listen: "127.0.0.1:0", Device: devB, Service: "svcb"},
 	}
 	a := f.addClient(t, cfgA)
 	waitReady(t, a)
 
 	cfgB := clientConfig(cliB, f.url)
 	cfgB.Publish = []config.Publish{
-		{Name: "svcb", Target: trimHTTP(tb.URL), Access: "public"},
+		{Name: "svcb", Target: trimHTTP(tb.URL)},
 	}
 	cfgB.Mappings = []config.Mapping{
-		{ID: "to-one", Listen: "127.0.0.1:0", Device: devA.ID, Service: "one"},
-		{ID: "to-two", Listen: "127.0.0.1:0", Device: devA.ID, Service: "two"},
+		{ID: "to-one", Listen: "127.0.0.1:0", Device: devA, Service: "one"},
+		{ID: "to-two", Listen: "127.0.0.1:0", Device: devA, Service: "two"},
 	}
 	b := f.addClient(t, cfgB)
 	waitReady(t, b)
@@ -97,12 +97,12 @@ func TestOfflineCleanup(t *testing.T) {
 	defer f.close(t)
 
 	cfgA := clientConfig(cliA, f.url)
-	cfgA.Publish = []config.Publish{{Name: "web", Target: trimHTTP(target.URL), Access: "public"}}
+	cfgA.Publish = []config.Publish{{Name: "web", Target: trimHTTP(target.URL)}}
 	a := f.addClient(t, cfgA)
 	waitReady(t, a)
 
 	cfgB := clientConfig(cliB, f.url)
-	cfgB.Mappings = []config.Mapping{{ID: "web", Listen: "127.0.0.1:0", Device: devA.ID, Service: "web"}}
+	cfgB.Mappings = []config.Mapping{{ID: "web", Listen: "127.0.0.1:0", Device: devA, Service: "web"}}
 	b := f.addClient(t, cfgB)
 	waitReady(t, b)
 	addr := b.MappingAddr("web")

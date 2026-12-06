@@ -12,10 +12,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/zhuyuqinlan/netrelay/internal/auth"
 	"github.com/zhuyuqinlan/netrelay/internal/clientcore"
 	"github.com/zhuyuqinlan/netrelay/internal/config"
 	"github.com/zhuyuqinlan/netrelay/internal/protocol"
@@ -24,34 +24,21 @@ import (
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-func newDevice(t *testing.T) (config.ServerDevice, config.ClientDevice) {
+var deviceSeq atomic.Int64
+
+func newDevice(t *testing.T) (string, config.ClientDevice) {
 	t.Helper()
-	id, err := auth.GenerateDeviceID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := auth.GenerateToken()
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := config.ServerDevice{
-		ID: id, Name: id, Token: token,
-		Permissions: config.Permissions{AllowedOwners: []string{"*"}},
-	}
-	client := config.ClientDevice{
-		ID: id, Name: id, Token: token,
-	}
-	return server, client
+	name := fmt.Sprintf("dev-%s-%d", strings.ReplaceAll(t.Name(), "/", "-"), deviceSeq.Add(1))
+	return name, config.ClientDevice{Name: name}
 }
 
-func serverConfig(devices ...config.ServerDevice) *config.Server {
+func serverConfig() *config.Server {
 	cfg := config.DefaultServer()
 	cfg.Server.Listen = "127.0.0.1:0"
 	cfg.Server.Heartbeat.Interval = config.Duration(200 * time.Millisecond)
 	cfg.Server.Heartbeat.Timeout = config.Duration(2 * time.Second)
 	cfg.Server.Limits.StreamWindowBytes = 256 * 1024
 	cfg.Server.Limits.WindowUpdateThreshold = 64 * 1024
-	cfg.Devices = devices
 	return cfg
 }
 
@@ -74,14 +61,14 @@ type fixture struct {
 	cores []*clientcore.Core
 }
 
-func startServer(t *testing.T, devices ...config.ServerDevice) *fixture {
+func startServer(t *testing.T, _ ...string) *fixture {
 	t.Helper()
-	return startServerWith(t, nil, devices...)
+	return startServerWith(t, nil)
 }
 
-func startServerWith(t *testing.T, tweak func(*config.Server), devices ...config.ServerDevice) *fixture {
+func startServerWith(t *testing.T, tweak func(*config.Server), _ ...string) *fixture {
 	t.Helper()
-	cfg := serverConfig(devices...)
+	cfg := serverConfig()
 	if tweak != nil {
 		tweak(cfg)
 	}
@@ -178,28 +165,25 @@ func TestRelayEndToEnd(t *testing.T) {
 
 	cfgA := clientConfig(cliA, f.url)
 	cfgA.Publish = []config.Publish{
-		{Name: "web", Target: targetAddr, Access: "public"},
-		{Name: "secret", Target: targetAddr, Access: "private"},
+		{Name: "web", Target: targetAddr},
 	}
 	a := f.addClient(t, cfgA)
 	waitReady(t, a)
 
 	cfgB := clientConfig(cliB, f.url)
 	cfgB.Mappings = []config.Mapping{
-		{ID: "map-web", Listen: "127.0.0.1:0", Device: devA.ID, Service: "web"},
-		{ID: "map-secret", Listen: "127.0.0.1:0", Device: devA.ID, Service: "secret"},
+		{ID: "map-web", Listen: "127.0.0.1:0", Device: devA, Service: "web"},
 	}
 	b := f.addClient(t, cfgB)
 	waitReady(t, b)
 	webB := b.MappingAddr("map-web")
-	secretB := b.MappingAddr("map-secret")
-	if webB == "" || secretB == "" {
-		t.Fatalf("mapping addresses missing: %q %q", webB, secretB)
+	if webB == "" {
+		t.Fatalf("mapping address missing")
 	}
 
 	cfgC := clientConfig(cliC, f.url)
 	cfgC.Mappings = []config.Mapping{
-		{ID: "map-web", Listen: "127.0.0.1:0", Device: devA.ID, Service: "web"},
+		{ID: "map-web", Listen: "127.0.0.1:0", Device: devA, Service: "web"},
 	}
 	c := f.addClient(t, cfgC)
 	waitReady(t, c)
@@ -210,10 +194,6 @@ func TestRelayEndToEnd(t *testing.T) {
 	}
 	if got, err := get(t, webC, "/?q=c"); err != nil || got != "A:c" {
 		t.Fatalf("C request: %q %v", got, err)
-	}
-
-	if body, err := get(t, secretB, "/"); err == nil && body != "" {
-		t.Fatalf("private service should be inaccessible, got %q", body)
 	}
 
 	var wg sync.WaitGroup
@@ -248,7 +228,7 @@ func TestWrongPasswordCannotConnect(t *testing.T) {
 	f := startServerWith(t, func(cfg *config.Server) { cfg.Server.Password = "correct-password" }, devA)
 	defer f.close(t)
 
-	// 客户端使用错误的凭证（cliA.Token 不是服务端密码）。
+	// 客户端未配置密码，服务端设置了密码。
 	cfg := clientConfig(cliA, f.url)
 	core := f.addClient(t, cfg)
 	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
@@ -263,48 +243,20 @@ func TestSharedPasswordAuth(t *testing.T) {
 	f := startServerWith(t, func(cfg *config.Server) { cfg.Server.Password = "s3cret-pass" }, devA)
 	defer f.close(t)
 
-	cliA.Token = "s3cret-pass"
-	core := f.addClient(t, clientConfig(cliA, f.url))
+	cfg := clientConfig(cliA, f.url)
+	cfg.Server.Password = "s3cret-pass"
+	core := f.addClient(t, cfg)
 	waitReady(t, core)
 }
 
 func TestOpenModeWithoutCredential(t *testing.T) {
 	devA, cliA := newDevice(t)
-	// 服务端未设置密码且设备未配置 token：无需凭证即可连接。
-	devA.Token = ""
-	cliA.Token = ""
+	// 服务端未设置密码：无需凭证即可连接。
 	f := startServer(t, devA)
 	defer f.close(t)
 
 	core := f.addClient(t, clientConfig(cliA, f.url))
 	waitReady(t, core)
-}
-
-func TestServiceNotVisibleToUnauthorizedDevice(t *testing.T) {
-	devA, cliA := newDevice(t)
-	devB, cliB := newDevice(t)
-	// B 的设备级权限只允许访问 C；A 的设备不在允许列表内。
-	devB.Permissions.AllowedOwners = []string{"dev_other_owner"}
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("A"))
-	}))
-	defer target.Close()
-
-	f := startServer(t, devA, devB)
-	defer f.close(t)
-
-	cfgA := clientConfig(cliA, f.url)
-	cfgA.Publish = []config.Publish{{Name: "web", Target: strings.TrimPrefix(target.URL, "http://"), Access: "public"}}
-	a := f.addClient(t, cfgA)
-	waitReady(t, a)
-
-	cfgB := clientConfig(cliB, f.url)
-	cfgB.Mappings = []config.Mapping{{ID: "m", Listen: "127.0.0.1:0", Device: devA.ID, Service: "web"}}
-	b := f.addClient(t, cfgB)
-	waitReady(t, b)
-	if body, err := get(t, b.MappingAddr("m"), "/"); err == nil && body != "" {
-		t.Fatalf("unexpected access: %q", body)
-	}
 }
 
 func TestServerAddrIsSingleTCP(t *testing.T) {
@@ -352,12 +304,12 @@ func TestConcurrentRawTCPIntegrity(t *testing.T) {
 	defer f.close(t)
 
 	cfgA := clientConfig(cliA, f.url)
-	cfgA.Publish = []config.Publish{{Name: "raw", Target: ln.Addr().String(), Access: "public"}}
+	cfgA.Publish = []config.Publish{{Name: "raw", Target: ln.Addr().String()}}
 	a := f.addClient(t, cfgA)
 	waitReady(t, a)
 
 	cfgB := clientConfig(cliB, f.url)
-	cfgB.Mappings = []config.Mapping{{ID: "raw", Listen: "127.0.0.1:0", Device: devA.ID, Service: "raw"}}
+	cfgB.Mappings = []config.Mapping{{ID: "raw", Listen: "127.0.0.1:0", Device: devA, Service: "raw"}}
 	b := f.addClient(t, cfgB)
 	waitReady(t, b)
 	addr := b.MappingAddr("raw")
@@ -417,14 +369,14 @@ func TestServiceIDStableAcrossReconnect(t *testing.T) {
 	f := startServer(t, devA, devB)
 	defer f.close(t)
 
-	pub := []config.Publish{{Name: "web", Target: targetAddr, Access: "public"}}
+	pub := []config.Publish{{Name: "web", Target: targetAddr}}
 	cfgA := clientConfig(cliA, f.url)
 	cfgA.Publish = pub
 	a := f.addClient(t, cfgA)
 	waitReady(t, a)
 
 	cfgB := clientConfig(cliB, f.url)
-	cfgB.Mappings = []config.Mapping{{ID: "web", Listen: "127.0.0.1:0", Device: devA.ID, Service: "web"}}
+	cfgB.Mappings = []config.Mapping{{ID: "web", Listen: "127.0.0.1:0", Device: devA, Service: "web"}}
 	b := f.addClient(t, cfgB)
 	waitReady(t, b)
 	addr := b.MappingAddr("web")

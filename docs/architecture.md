@@ -57,7 +57,7 @@
 | 层 | 职责 | 不做什么 |
 |---|---|---|
 | 传输层 | WSS/TLS、Upgrade、心跳、读写超时、代理头、断线检测 | 不理解设备、服务、权限 |
-| 控制层 | 注册、认证、设备/服务注册表、服务发现、ACL、逻辑流控制 | 不搬运业务字节 |
+| 控制层 | 注册、认证、设备/服务注册表、服务发现、逻辑流控制 | 不搬运业务字节 |
 | 数据层 | 逻辑流、帧复用、窗口/背压、半关闭、配对转发、统计 | 不解析 HTTP/TLS 业务内容 |
 
 ### 3.2 目录结构
@@ -72,7 +72,7 @@ netrelay/
 │   ├── logging/                  # slog、脱敏、审计
 │   ├── protocol/                 # 帧头、类型、控制消息、编解码（纯逻辑，无 I/O）
 │   ├── auth/                     # HMAC 挑战应答、nonce、失败限流
-│   ├── registry/                 # 设备/服务注册表、ACL、快照
+│   ├── registry/                 # 设备/服务注册表、快照
 │   ├── session/                  # 单条 WSS 会话：读循环、写循环、流表、窗口
 │   ├── relay/                    # 服务端：OPEN_STREAM 校验与两条流配对
 │   ├── wsserver/                 # HTTP/TLS/WebSocket 服务端
@@ -142,7 +142,7 @@ clientcore← wsclient, registry(本地视图), config
 
 **单端口保证：** 组件只创建一个 TCP Listener。管理接口是 Unix Socket，不进入公网监听；`scripts/single-port-check.sh` 会在真实进程上用 `ss` 断言只有一个 TCP LISTEN。
 
-**热重载：** SIGHUP 重新加载配置文件中的设备列表、Token、`server.password`、ACL 与证书内容（同一路径覆盖）。监听地址、路径、证书路径、限流/心跳参数变更需要重启进程。
+**热重载：** SIGHUP 重新加载配置文件中的 `server.password` 与证书内容（同一路径覆盖）。监听地址、路径、证书路径、限流/心跳参数变更需要重启进程。设备与服务全部是内存态，不来自配置。
 
 ### 4.2 Session
 
@@ -192,23 +192,24 @@ type InboundStream struct {
 REGISTER → CHALLENGE → AUTH(HMAC) → AUTH_OK
 ```
 
-- 服务端在配置文件的 `server.password` 设置共享密码；所有客户端必须提交相同密码。
-- 未设置密码且设备未配置 Token 时进入免凭证模式（开放）；未列出的设备按默认权限自动登记。
-- 设备配置用于名称与权限；`device_id` 不必预先列出。
+- 服务端在配置文件的 `server.password` 设置共享密码；设置后所有客户端必须提交相同密码。
+- 未设置密码时进入免凭证模式（开放）。
+- 客户端只提供 `device_name`；服务端在每次握手时生成临时 `device_id`，通过 `CHALLENGE` 下发，连接断开即失效。
+- 设备名是唯一标识：同名在线连接按 `allow_takeover` 处理，后连接接管。
 - 会话身份在 AUTH_OK 后固定；后续消息中的任何 `device_id` 字段都不改变身份。
-- 密码/Token 只存在于服务端与客户端本地配置；不通过协议传输。
+- 密码只存在于服务端与客户端本地配置；不通过协议传输。
 
 #### 注册表
 
 ```go
 type Device struct {
-    ID        string
-    Name      string
-    Online    bool
-    LastSeen  time.Time
-    Session   Session        // nil 表示离线
-    Services  map[string]*Service
-    Perm      Permissions
+    ID          string
+    Name        string
+    Online      bool
+    LastSeen    time.Time
+    Session     *session.Session // nil 表示离线
+    Services    map[string]*Service
+    MaxServices int
 }
 
 type Service struct {
@@ -217,28 +218,23 @@ type Service struct {
     Name        string
     Protocol    string // v1 固定 "tcp"
     Target      string
-    Access      AccessMode
-    Allowed     map[string]struct{}
     Description string
     UpdatedAt   time.Time
 }
 ```
 
-- 启动时从配置载入已知设备（离线）。
-- `AUTH_OK` 时绑定会话；旧会话被接管时先清理。
+- 启动时注册表为空；设备在 `AUTH_OK` 时按服务端分配的 ID 登记。
+- `AUTH_OK` 时绑定会话；旧会话被接管时先清理它的服务。
 - 服务发布只作用于当前会话所属设备。
 - 设备离线：标记 offline、删除服务、关闭所有关联流、广播事件。
 - 所有查询返回快照，避免锁跨网络 I/O。
 
-#### 服务发现与 ACL
+#### 服务发现
 
-- `SERVICE_LIST` 只返回调用者有权访问的服务；未授权服务不暴露存在性。
-- ACL 判定顺序：
-  1. 请求者设备级 `allowed_owners` 是否允许目标设备。
-  2. 服务 `access`：`public` 放行；`private` 仅发布者；`allowlist` 检查设备 ID。
-  3. 目标设备是否在线。
-  4. 全局/设备流数限制。
-- 任一失败 → `STREAM_REJECT`，不向发布者开流。
+- `SERVICE_LIST` 返回所有在线设备发布的服务（不含任何 ACL 过滤）。
+- `OPEN_STREAM` 仅校验目标服务存在、所属设备在线，以及全局/设备流数限制。
+- 不满足 → `STREAM_REJECT`，不向发布者开流。
+- 设备之间互不可路由：所有流量都经服务端会话转发，没有设备直连。
 
 ### 4.4 数据层：服务端配对
 
@@ -247,7 +243,7 @@ type Service struct {
 ```text
 1. 从 session 上下文取 deviceB（已认证）
 2. registry 查 serviceID → serviceA、deviceA
-3. ACL + 在线 + 流数校验
+3. 在线 + 流数校验
 4. deviceA.Session.OpenStream(openPayload{origin=B, service=...})
    ├─ 向 A 发送 OPEN_STREAM(even SID)
    ├─ 等 A 的 STREAM_ACCEPT/REJECT（10s）
@@ -278,12 +274,12 @@ B 本地 TCP 读 → B session 发送窗口 → WS → 服务端 B 流入队
 
 职责：
 
-- 读取客户端配置：设备 ID/Token、服务器 URL、发布列表、映射列表。
+- 读取客户端配置：设备名称、服务端密码（可选）、服务器 URL、发布列表、映射列表。
 - 维护 WSS 会话、认证、心跳、重连。
 - 发布配置中的服务；处理发布结果与错误。
 - 为每个启用的映射启动本地 `net.Listener`（默认只绑定 `127.0.0.1`）。
 - 接受本地连接 → `OPEN_STREAM(service_id)` → 成功后双向拷贝；失败则关闭本地连接。
-- 处理服务端拨入的流：校验 `service_id` 属于本设备且已发布 → 拨本地 target（超时 10s）→ `STREAM_ACCEPT` → 拷贝。
+- 处理服务端拨入的流：按 `OPEN_STREAM.service_name` 匹配本机已发布服务 → 拨本地 target（超时 10s）→ `STREAM_ACCEPT` → 拷贝。
 - 将状态、设备/服务列表、日志、统计通过 Wails 事件与绑定方法提供给前端。
 
 **本地映射不实现任何代理协议解析**：它只是 TCP 转发。HTTP、SSH、数据库协议都透明。
@@ -291,7 +287,7 @@ B 本地 TCP 读 → B session 发送窗口 → WS → 服务端 B 流入队
 ### 4.6 桌面端（Wails v3）
 
 - 单进程：Wails 应用直接导入 `internal/clientcore`，不启动 sidecar，不使用 IPC。
-- Go 绑定：`Service.Request(method, params)` 统一承接原有命令语义（`status`、`devices.list`、`services.list/publish/unpublish`、`mappings.*`、`logs.query`、`config.get/save`、`device.generate`、`core.restart/shutdown`、`app.quit`）。
+- Go 绑定：`Service.Request(method, params)` 统一承接原有命令语义（`status`、`devices.list`、`services.list/publish/unpublish`、`mappings.*`、`logs.query`、`config.get/save`、`core.restart/shutdown`、`app.quit`）。设备 ID 由服务端分配并在状态中展示，前端不再生成。
 - 事件：Go 侧通过 `app.Event.Emit` 推送 `event.state`、`event.devices`、`event.services`、`event.mappings`、`event.stats`、`event.error`。
 - 前端：`@wailsio/runtime` 的 `Call.ByName` / `Events.On`；纯浏览器开发自动回退到内置 mock。
 - 生命周期：关闭窗口隐藏到托盘；托盘菜单提供显示主窗口、重启连接、退出；单实例运行时第二次启动只聚焦已有窗口。
@@ -301,7 +297,7 @@ B 本地 TCP 读 → B session 发送窗口 → WS → 服务端 B 流入队
 
 - Unix Socket `/run/netrelay/admin.sock`，`0600`。
 - 只读：`GET /healthz`、`/stats`、`/devices`、`/services`。
-- 可选：`POST /reload`（等价 SIGHUP）用于重载设备 Token/ACL/证书。
+- 可选：`POST /reload`（等价 SIGHUP）用于重载 `server.password` 与证书。
 - 不新增 TCP 端口；默认只允许本机 root/netrelay 用户。
 
 ## 5. 关键流程
@@ -320,12 +316,12 @@ Client: load config → start local mappings (可先监听) → dial WSS
 ### 5.2 A 发布、B 映射、B 访问
 
 ```text
-A: SERVICE_PUBLISH{name=web,target=127.0.0.1:8080,access=allowlist,allowed=[B]}
+A: SERVICE_PUBLISH{name=web,target=127.0.0.1:8080}
 S: 计算 service_id，写入 registry，广播 SERVICE_EVENT 给 A/B
-B: SERVICE_LIST → 看到 svc_web；用户/配置创建 mapping 127.0.0.1:18080 → dev_A/web
+B: SERVICE_LIST → 看到 svc_web；用户/配置创建 mapping 127.0.0.1:18080 → A-laptop/web
 B: 本地 Listener 接受连接
 B: OPEN_STREAM(svc_web)
-S: ACL 通过 → 向 A 开流 → A 校验/拨号/ACCEPT
+S: 校验通过 → 向 A 开流 → A 按服务名匹配/拨号/ACCEPT
 S: 向 B ACCEPT → 双向拷贝
 B: 浏览器访问 http://127.0.0.1:18080 → A 的 127.0.0.1:8080
 ```
@@ -449,10 +445,10 @@ Server: session close
 
 | 风险 | 防护 |
 |---|---|
-| 冒充设备 | HMAC 挑战应答；proof 依赖共享密码/Token；AUTH 后忽略自称 ID |
-| 未授权访问服务 | 服务 ACL + 设备级 allowed_owners；列表过滤；OPEN_STREAM 二次校验 |
+| 冒充设备 | HMAC 挑战应答；proof 依赖共享密码；AUTH 后忽略自称 ID |
+| 未授权访问服务 | 共享密码把关准入；认证后的设备一律可映射在线设备的服务 |
 | 任意目标 SSRF | 协议没有“目标地址”字段；目标只存在于发布者本地配置 |
-| 密码/Token 泄露 | 不上线传输；日志脱敏；配置 0600；支持环境变量占位符 |
+| 密码泄露 | 不上线传输；日志脱敏；配置 0600；支持环境变量占位符 |
 | 暴力认证 | 每 IP 失败限流 + 封禁；nonce 一次性；常量时间比较 |
 | 连接/流耗尽 | 每 IP/设备/全局上限；打开速率限制；空闲超时 |
 | 慢消费者 | 每流窗口 + 有界队列；超限 RST；会话写超时 |
@@ -461,7 +457,7 @@ Server: session close
 | 重放 | nonce + 30s TTL + 一次性 |
 | 代理头伪造 | 只信任配置的 CIDR；代理头仅用于日志/限流 |
 | 管理面暴露 | 仅 Unix Socket 0600；无 TCP 管理端口 |
-| 日志泄密 | 统一 redact；禁止记录 Token/proof/Authorization |
+| 日志泄密 | 统一 redact；禁止记录密码/proof/Authorization |
 
 ### 8.3 速率限制默认值
 
@@ -502,7 +498,7 @@ Server: session close
 - 客户端核心：slog → stderr + 2000 条环形缓冲 → IPC。
 - 字段：`device_id`、`service_id`、`stream_id`、`remote`、`duration_ms`、`bytes_in/out`、`err`。
 - 审计：认证成功/失败、发布/撤销、授权拒绝、限流、接管、配置重载。
-- 脱敏：Token、proof、完整配置、Authorization。
+- 脱敏：密码、proof、完整配置、Authorization。
 
 ### 10.2 统计
 
@@ -527,7 +523,7 @@ Server: session close
 - `GET /healthz`：进程、监听、会话数。
 - `GET /stats`：JSON 快照。
 - `GET /devices`、`/services`：只读快照。
-- `POST /reload`：重载设备 Token/ACL/证书；失败返回错误，不破坏当前状态。
+- `POST /reload`：重载 `server.password` 与证书；失败返回错误，不破坏当前状态。
 
 ## 11. 部署拓扑
 
@@ -564,14 +560,14 @@ Internet → :32920 (Nginx/Caddy TLS) → 127.0.0.1:32920 (Go WS)
 - 管理 Socket 目录 `/run/netrelay`。
 - `LimitNOFILE=65536`。
 - `Restart=on-failure`。
-- Token 通过 `EnvironmentFile` 或 systemd credentials 注入，不写进 unit。
+- 连接密码通过 `EnvironmentFile` 或 systemd credentials 注入，不写进 unit。
 
 ## 12. 可测试性设计
 
 1. **protocol 纯函数**：帧编解码、控制 JSON、状态机；可 fuzz。
 2. **内存 transport**：`testutil.NewPipe()` 提供双向帧通道，不启 WebSocket 即可测试 session/窗口/半关闭。
 3. **Session 可注入时钟**：心跳、超时、nonce TTL 用 `Clock` 接口；测试不 sleep。
-4. **注册表无 I/O**：ACL 矩阵可表驱动测试。
+4. **注册表无 I/O**：设备/服务状态与接管行为可表驱动测试。
 5. **服务端可嵌入**：`wsserver.New(cfg)` 返回 `Serve/Close`；集成测试在进程内启动，随机端口 + 自签证书。
 6. **客户端核心可嵌入**：`clientcore.New(cfg)` 可编程控制重连；测试可主动断开会话。
 7. **集成测试**：3 个客户端 + 服务端 + A 的 HTTP 服务 + B/C 映射；并发/断线/未授权/单端口断言。
@@ -637,34 +633,20 @@ server:
     format: text              # text | json
     audit_file: ""
 
-devices:
-  - id: "dev_bgreabmrhp5yjsi2mfqe3f2giy"
-    name: "A-laptop"
-    token: "${NETRELAY_TOKEN_A}"   # 32 字节随机数，base64url
-    permissions:
-      publish: true
-      max_services: 32
-      allowed_owners: ["*"]        # 允许访问哪些设备；"*" 表示全部
-
-  - id: "dev_q2g3octfbmytrpbli2q4cecyau"
-    name: "B-laptop"
-    token: "${NETRELAY_TOKEN_B}"
-    permissions:
-      publish: true
-      max_services: 32
-      allowed_owners: ["dev_bgreabmrhp5yjsi2mfqe3f2giy"]
+  password: "${NETRELAY_PASSWORD}"   # 可选；留空 = 开放模式
 ```
+
+服务端没有 `devices` 段：设备身份在每次握手时由服务端生成，进程重启后全部清空。
 
 ### 13.2 客户端
 
 ```yaml
 device:
-  id: "dev_q2g3octfbmytrpbli2q4cecyau"
   name: "B-laptop"
-  token: "${NETRELAY_TOKEN_B}"
 
 server:
   url: "wss://relay.example.com:32920/znet"
+  password: "${NETRELAY_PASSWORD}"   # 可选；与服务端一致
   connect_timeout: 10s
   tls:
     ca_file: ""                    # 空 = 系统根证书；支持相对路径（相对本配置文件目录）
@@ -679,14 +661,12 @@ server:
 publish:
   - name: "echo"
     target: "127.0.0.1:9090"
-    access: "allowlist"
-    allowed_devices: ["dev_bgreabmrhp5yjsi2mfqe3f2giy"]
     description: "B 的本地 echo 服务"
 
 mappings:
   - id: "map-home-web"
     listen: "127.0.0.1:18080"
-    device: "dev_bgreabmrhp5yjsi2mfqe3f2giy"
+    device: "A-laptop"   # 目标设备名称
     service: "web"
     enabled: true
 
@@ -696,11 +676,11 @@ log:
 
 约定：
 
-- 上例是 B 的配置；A 的配置需发布 `web → 127.0.0.1:8080`，且 `access=allowlist`、`allowed_devices` 包含 B。
-- Token 只从配置/环境读取，不通过协议传输；文件权限建议 `0600`。
-- 映射配置使用 `device_id + service_name`，而不是直接写 Service ID；核心从服务列表解析，设备重连后仍然稳定。
-- 服务端配置中的 `devices` 是身份与权限的唯一来源；客户端配置中的 `device.id/token` 必须与之匹配。
-- 配置重载：SIGHUP 重载设备 Token/ACL/证书；监听地址与端口变更需要重启。
+- 上例是 B 的配置；A 的配置只需发布 `web → 127.0.0.1:8080`。
+- 密码只从配置/环境读取，不通过协议传输；文件权限建议 `0600`。
+- 映射配置使用 `设备名 + service_name`，而不是直接写 Service ID；核心从服务列表解析，目标设备重连后仍然稳定。
+- 设备名是唯一标识：同名在线连接按服务端 `allow_takeover` 处理。
+- 配置重载：SIGHUP 重载 `server.password` 与证书；监听地址与端口变更需要重启。
 
 ## 14. 明确不做（v1）
 

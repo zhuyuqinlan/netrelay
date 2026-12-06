@@ -7,7 +7,6 @@ import type {
   ConfigState,
   CoreConfig,
   CoreEvent,
-  DeviceCredentials,
   DeviceInfo,
   LogEntry,
   MappingInfo,
@@ -234,11 +233,6 @@ export async function saveConfig(input: ConfigInput): Promise<void> {
   state.coreError = cs.error ?? null
   state.core = 'running'
   await Promise.all([refreshAll(), loadLogs()])
-}
-
-/** 生成新的设备 ID；连接凭证由服务端配置决定 */
-export async function generateDevice(): Promise<DeviceCredentials> {
-  return await coreRequest<DeviceCredentials>('device.generate')
 }
 
 /** 应用启动：订阅事件、检测核心状态、加载数据 */

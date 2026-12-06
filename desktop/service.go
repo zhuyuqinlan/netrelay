@@ -12,7 +12,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/zhuyuqinlan/netrelay/internal/auth"
 	"github.com/zhuyuqinlan/netrelay/internal/clientcore"
 	"github.com/zhuyuqinlan/netrelay/internal/config"
 	"github.com/zhuyuqinlan/netrelay/internal/logging"
@@ -241,8 +240,6 @@ func (s *Service) Request(method string, params map[string]any) (any, error) {
 		return s.configState(), nil
 	case "config.save":
 		return s.saveConfig(params)
-	case "device.generate":
-		return s.generateDevice()
 	case "core.restart":
 		if err := s.Restart(); err != nil {
 			return nil, err
@@ -271,7 +268,6 @@ func (s *Service) status() clientcore.Status {
 	}
 	st := clientcore.Status{}
 	if cfg != nil {
-		st.DeviceID = cfg.Device.ID
 		st.DeviceName = cfg.Device.Name
 		st.ServerURL = cfg.Server.URL
 	}
@@ -313,11 +309,9 @@ func (s *Service) listMappings() any {
 }
 
 type publishParams struct {
-	Name           string   `json:"name"`
-	Target         string   `json:"target"`
-	Access         string   `json:"access"`
-	AllowedDevices []string `json:"allowed_devices"`
-	Description    string   `json:"description"`
+	Name        string `json:"name"`
+	Target      string `json:"target"`
+	Description string `json:"description"`
 }
 
 func (s *Service) publish(params map[string]any) (any, error) {
@@ -332,11 +326,9 @@ func (s *Service) publish(params map[string]any) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	pub := config.Publish{
-		Name:           p.Name,
-		Target:         p.Target,
-		Access:         p.Access,
-		AllowedDevices: p.AllowedDevices,
-		Description:    p.Description,
+		Name:        p.Name,
+		Target:      p.Target,
+		Description: p.Description,
 	}
 	if err := core.Publish(ctx, pub); err != nil {
 		return nil, fmt.Errorf("发布失败: %w", err)
@@ -350,23 +342,14 @@ func (s *Service) unpublish(params map[string]any) (any, error) {
 		return nil, err
 	}
 	var p struct {
-		Name      string `json:"name"`
-		ServiceID string `json:"service_id"`
+		Name string `json:"name"`
 	}
 	if err := decodeParams(params, &p); err != nil {
 		return nil, err
 	}
 	name := p.Name
-	if name == "" && p.ServiceID != "" {
-		for _, pub := range core.Published() {
-			if p.ServiceID == protocol.ServiceID(core.Status().DeviceID, pub.Name) {
-				name = pub.Name
-				break
-			}
-		}
-	}
 	if name == "" {
-		return nil, errors.New("name 或 service_id 必填")
+		return nil, errors.New("name 必填")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -494,14 +477,13 @@ func (s *Service) configSnapshot() map[string]any {
 	if cfg == nil {
 		return snap
 	}
-	token := ""
-	if cfg.Device.Token != "" {
-		token = "***"
+	password := ""
+	if cfg.Server.Password != "" {
+		password = "***"
 	}
 	snap["device"] = map[string]any{
-		"id":    cfg.Device.ID,
-		"name":  cfg.Device.Name,
-		"token": token,
+		"name":     cfg.Device.Name,
+		"password": password,
 	}
 	snap["server"] = map[string]any{
 		"url":                cfg.Server.URL,
@@ -530,12 +512,11 @@ func (s *Service) configSnapshot() map[string]any {
 }
 
 type configInput struct {
-	DeviceID    string `json:"device_id"`
-	DeviceName  string `json:"device_name"`
-	DeviceToken string `json:"device_token"`
-	ServerURL   string `json:"server_url"`
-	LogLevel    string `json:"log_level"`
-	LogFormat   string `json:"log_format"`
+	DeviceName     string `json:"device_name"`
+	ServerPassword string `json:"server_password"`
+	ServerURL      string `json:"server_url"`
+	LogLevel       string `json:"log_level"`
+	LogFormat      string `json:"log_format"`
 }
 
 func (s *Service) saveConfig(params map[string]any) (any, error) {
@@ -559,14 +540,10 @@ func (s *Service) saveConfig(params map[string]any) (any, error) {
 		cp := *existing
 		cfg = &cp
 	}
-	cfg.Device.ID = trimSpace(in.DeviceID)
 	cfg.Device.Name = trimSpace(in.DeviceName)
-	if in.DeviceName == "" {
-		cfg.Device.Name = cfg.Device.ID
-	}
-	// 空值或掩码表示沿用已有 token。
-	if t := trimSpace(in.DeviceToken); t != "" && t != "***" {
-		cfg.Device.Token = t
+	// 空值或掩码表示沿用已有密码。
+	if p := trimSpace(in.ServerPassword); p != "" && p != "***" {
+		cfg.Server.Password = p
 	}
 	cfg.Server.URL = trimSpace(in.ServerURL)
 	if in.LogLevel != "" {
@@ -592,15 +569,6 @@ func (s *Service) saveConfig(params map[string]any) (any, error) {
 		s.setLastError(err.Error())
 	}
 	return map[string]any{"ok": true, "state": s.configState()}, nil
-}
-
-func (s *Service) generateDevice() (any, error) {
-	id, err := auth.GenerateDeviceID()
-	if err != nil {
-		return nil, err
-	}
-	// 连接凭证由服务端启动密码决定，客户端只生成设备 ID。
-	return map[string]any{"device_id": id, "token": ""}, nil
 }
 
 func decodeParams(params map[string]any, out any) error {

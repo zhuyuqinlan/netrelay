@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/zhuyuqinlan/netrelay/internal/auth"
@@ -21,21 +22,13 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("handshake: %s: %s", e.Code.Name(), e.Message) }
 
-// Device 是服务端认可的设备身份。
-type Device struct {
-	ID    string
-	Name  string
-	Token string
-}
-
 // ServerConfig 是服务端握手参数。
 type ServerConfig struct {
 	AuthTimeout       time.Duration
 	ChallengeTTL      time.Duration
 	HeartbeatInterval time.Duration
 	Limits            protocol.Limits
-	DeviceLookup      func(id string) (Device, bool)
-	// Password 是服务端配置的共享密码；为空表示未设置。
+	// Password 是服务端配置的共享密码；为空表示不校验凭证。
 	Password string
 	Logger   *slog.Logger
 }
@@ -93,24 +86,15 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 	if reg.Proto < 1 || reg.MinProto > int(protocol.Version) {
 		return nil, reject(c, protocol.CodeUnsupportedVersion, "no common protocol version")
 	}
-	if reg.DeviceID == "" {
-		return nil, reject(c, protocol.CodeBadRequest, "device_id is required")
-	}
-
-	dev, known := cfg.DeviceLookup(reg.DeviceID)
-	// 认证密钥：优先使用服务端启动密码；否则使用该设备配置的 Token；
-	// 两者都为空表示免凭证（开放模式）。
-	secret := cfg.Password
-	if secret == "" && known {
-		secret = dev.Token
-	}
-	deviceName := reg.DeviceName
-	if known && dev.Name != "" {
-		deviceName = dev.Name
-	}
+	deviceName := strings.TrimSpace(reg.DeviceName)
 	if deviceName == "" {
-		deviceName = reg.DeviceID
+		return nil, reject(c, protocol.CodeBadRequest, "device_name is required")
 	}
+	deviceID, err := auth.GenerateDeviceID()
+	if err != nil {
+		return nil, reject(c, protocol.CodeInternal, "cannot generate device id")
+	}
+	secret := cfg.Password
 
 	nonce, err := auth.GenerateNonce()
 	if err != nil {
@@ -119,10 +103,11 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 	ts := time.Now().Unix()
 	exp := ts + int64(cfg.ChallengeTTL/time.Second)
 	if err := writeControl(c, protocol.TypeChallenge, protocol.Challenge{
-		Nonce: nonce,
-		TS:    ts,
-		Exp:   exp,
-		Alg:   "HMAC-SHA256",
+		DeviceID: deviceID,
+		Nonce:    nonce,
+		TS:       ts,
+		Exp:      exp,
+		Alg:      "HMAC-SHA256",
 	}); err != nil {
 		return nil, fmt.Errorf("handshake: write challenge: %w", err)
 	}
@@ -139,12 +124,12 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 	if err := protocol.DecodeControl(f, &a); err != nil {
 		return nil, reject(c, protocol.CodeBadRequest, "invalid AUTH")
 	}
-	if a.DeviceID != reg.DeviceID || a.Nonce != nonce || time.Now().Unix() > exp {
-		cfg.Logger.Warn("auth: challenge mismatch", "device_id", reg.DeviceID)
+	if a.DeviceID != deviceID || a.Nonce != nonce || time.Now().Unix() > exp {
+		cfg.Logger.Warn("auth: challenge mismatch", "device_id", deviceID)
 		return nil, reject(c, protocol.CodeUnauthorized, "authentication failed")
 	}
-	if secret != "" && !auth.Verify(secret, reg.DeviceID, nonce, a.Proof, ts) {
-		cfg.Logger.Warn("auth: invalid proof", "device_id", reg.DeviceID)
+	if secret != "" && !auth.Verify(secret, deviceID, nonce, a.Proof, ts) {
+		cfg.Logger.Warn("auth: invalid proof", "device_id", deviceID)
 		return nil, reject(c, protocol.CodeUnauthorized, "authentication failed")
 	}
 
@@ -157,7 +142,7 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 		hb = 20 * time.Second
 	}
 	ack := protocol.AuthOK{
-		DeviceID:            reg.DeviceID,
+		DeviceID:            deviceID,
 		DeviceName:          deviceName,
 		SessionID:           sessionID,
 		Proto:               int(protocol.Version),
@@ -171,7 +156,7 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 	_ = c.SetReadDeadline(time.Time{})
 	_ = c.SetWriteDeadline(time.Time{})
 	return &Result{
-		DeviceID:    reg.DeviceID,
+		DeviceID:    deviceID,
 		DeviceName:  deviceName,
 		SessionID:   sessionID,
 		Proto:       int(protocol.Version),
@@ -180,11 +165,10 @@ func Server(ctx context.Context, c *wsconn.Conn, cfg ServerConfig) (*Result, err
 	}, nil
 }
 
-// ClientConfig 是客户端握手参数。
+// ClientConfig 是客户端握手参数。设备 ID 由服务端分配。
 type ClientConfig struct {
-	DeviceID      string
 	DeviceName    string
-	Token         string
+	Password      string
 	ClientVersion string
 	Timeout       time.Duration
 }
@@ -197,7 +181,6 @@ func Client(ctx context.Context, c *wsconn.Conn, cfg ClientConfig) (*Result, err
 	if err := writeControl(c, protocol.TypeRegister, protocol.Register{
 		Proto:         int(protocol.Version),
 		MinProto:      int(protocol.Version),
-		DeviceID:      cfg.DeviceID,
 		DeviceName:    cfg.DeviceName,
 		ClientVersion: cfg.ClientVersion,
 		Capabilities:  []string{"tcp", "publish", "mapping", "stats", "half-close"},
@@ -222,9 +205,12 @@ func Client(ctx context.Context, c *wsconn.Conn, cfg ClientConfig) (*Result, err
 	if err := protocol.DecodeControl(f, &ch); err != nil {
 		return nil, fmt.Errorf("handshake: invalid CHALLENGE: %w", err)
 	}
-	proof := auth.Proof(cfg.Token, cfg.DeviceID, ch.Nonce, ch.TS)
+	if ch.DeviceID == "" {
+		return nil, errors.New("handshake: server did not assign a device id")
+	}
+	proof := auth.Proof(cfg.Password, ch.DeviceID, ch.Nonce, ch.TS)
 	if err := writeControl(c, protocol.TypeAuth, protocol.Auth{
-		DeviceID: cfg.DeviceID,
+		DeviceID: ch.DeviceID,
 		Nonce:    ch.Nonce,
 		Proof:    proof,
 	}); err != nil {
@@ -248,7 +234,7 @@ func Client(ctx context.Context, c *wsconn.Conn, cfg ClientConfig) (*Result, err
 	if err := protocol.DecodeControl(f, &ack); err != nil {
 		return nil, fmt.Errorf("handshake: invalid AUTH_OK: %w", err)
 	}
-	if ack.DeviceID != cfg.DeviceID {
+	if ack.DeviceID != ch.DeviceID {
 		return nil, errors.New("handshake: server returned a different device id")
 	}
 	if ack.Limits.StreamWindowBytes <= 0 {

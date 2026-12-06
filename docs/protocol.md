@@ -94,7 +94,7 @@ Sec-WebSocket-Protocol: netrelay.v1
 | 值 | 名称 | 方向 | 用途 |
 |---|---|---|---|
 | `0x01` | `REGISTER` | C→S | 注册设备身份与协议版本 |
-| `0x02` | `CHALLENGE` | S→C | 下发认证 nonce |
+| `0x02` | `CHALLENGE` | S→C | 下发临时 device_id 与认证 nonce |
 | `0x03` | `AUTH` | C→S | 提交 HMAC proof |
 | `0x04` | `AUTH_OK` | S→C | 认证成功、会话参数 |
 | `0x05` | `HEARTBEAT` | C→S | 应用层心跳 |
@@ -138,7 +138,6 @@ Sec-WebSocket-Protocol: netrelay.v1
 | 单条 WS 消息 | `1048576` 字节 |
 | 单条流并发 | 由 AUTH_OK 的 `max_streams` 决定 |
 | 单设备服务数 | 默认 32 |
-| 单服务 ACL 设备数 | 64 |
 
 超限处理：
 
@@ -173,9 +172,8 @@ Client                                   Server
 
 | 对象 | 格式 | 说明 |
 |---|---|---|
-| `device_id` | `dev_` + base32(16 字节随机数，小写无填充) | 共 30 字符；客户端首次启动生成并持久化 |
-| `device_name` | 1–64 字符 | 展示名；允许中文/空格，服务端去除首尾空白 |
-| `token` | base64url(32 字节随机数，无填充) | 43 字符；服务端配置与客户端本地各存一份 |
+| `device_id` | `dev_` + base32(16 字节随机数，小写无填充) | 共 30 字符；每次连接由服务端生成，断开后失效 |
+| `device_name` | 1–64 字符 | 客户端提供，作为设备身份和 mapping 目标；允许中文/空格，服务端去除首尾空白 |
 | `session_id` | `sess_` + base32(16 字节随机数) | 服务端生成，仅用于日志/追踪 |
 | `nonce` | base64url(16 字节随机数) | 22 字符，一次性 |
 | `service_name` | `^[a-z0-9][a-z0-9_-]{0,31}$` | 单设备内唯一 |
@@ -186,10 +184,10 @@ Client                                   Server
 
 连接凭证：
 
-- 服务端在配置文件的 `server.password` 设置共享密码；留空表示不校验凭证。
-- 客户端把同一密码填入“连接凭证”（可选）；未设置密码时留空即可。
-- 密码只用于派生 HMAC 密钥，不进入协议、日志或 IPC 的明文返回。
-- `gen-device` 仍可生成 `device_id`；旧版按设备 Token 校验仍兼容（未设置 server.password 且设备配置了 Token 时生效）。
+- 服务端在配置文件的 `server.password` 设置共享密码；留空表示不校验凭证（开放模式）。
+- 客户端把同一密码填入 `server.password`（可选）；未设置密码时留空即可。
+- 密码只用于派生 HMAC 密钥，不进入协议、日志或桌面端明文返回。
+- 没有按设备的 Token，也没有设备白名单；通过密码校验的设备一律可以发布服务并映射其他在线设备的服务。
 
 ### 3.2 REGISTER
 
@@ -197,7 +195,6 @@ Client                                   Server
 {
   "proto": 1,
   "min_proto": 1,
-  "device_id": "dev_bgreabmrhp5yjsi2mfqe3f2giy",
   "device_name": "A-laptop",
   "client_version": "0.1.0",
   "capabilities": ["tcp", "publish", "mapping", "stats", "half-close"]
@@ -208,27 +205,27 @@ Client                                   Server
 |---|---|---|---|
 | `proto` | int | 是 | 客户端最高协议版本 |
 | `min_proto` | int | 是 | 客户端最低可接受版本 |
-| `device_id` | string | 是 | 客户端持久化的设备 ID；未在服务端配置中列出的会自动登记 |
-| `device_name` | string | 否 | 展示名；长度 ≤ 64；服务端以配置为准，可覆盖 |
+| `device_name` | string | 是 | 设备名称；长度 ≤ 64；同名在线连接按 `allow_takeover` 处理 |
 | `client_version` | string | 是 | 应用版本，仅用于展示/日志 |
 | `capabilities` | string[] | 否 | 能力声明，未知值忽略 |
 
 服务端行为：
 
 - 版本无交集 → `ERROR(UNSUPPORTED_VERSION)`，关闭（4001）。
-- 服务端未设置共享密码且该设备未配置 Token → 免凭证模式，直接进入 `AUTH_OK`。
+- 服务端未设置共享密码 → 免凭证模式，直接进入 `AUTH_OK`。
 - 服务端设置了共享密码 → 所有客户端必须提交相同密码的 proof，否则 `ERROR(UNAUTHORIZED)`，关闭（4000）。
-- 日志记录来源 IP 与 device_id，不记录密码/Token。
-- 设备已有活跃会话：
+- 服务端生成新的 `device_id`，随 `CHALLENGE` 下发给客户端；日志只记录该 ID 与来源 IP，不记录密码。
+- 同名设备已有活跃会话：
   - `allow_takeover: true`（默认）→ 旧会话收 `GOODBYE(TAKEOVER)`，旧流全部 RST，新会话继续。
   - `false` → 新会话 `ERROR(LIMIT_EXCEEDED)`，关闭。
-- 生成 16 字节 nonce，回复 `CHALLENGE`。
+- 生成 16 字节 nonce 与临时 `device_id`，回复 `CHALLENGE`。
 
 ### 3.3 CHALLENGE
 
 ```json
 {
   "req_id": 1,
+  "device_id": "dev_bgreabmrhp5yjsi2mfqe3f2giy",
   "nonce": "u9Qm3xT0k2V6pR8sW1yZ4A",
   "ts": 1765000000,
   "exp": 1765000030,
@@ -236,6 +233,7 @@ Client                                   Server
 }
 ```
 
+- `device_id`：服务端本次连接分配的临时设备 ID，客户端必须用它计算 proof。
 - `nonce`：16 字节随机数的 base64url（无填充）。
 - `ts`/`exp`：服务端 Unix 秒；TTL 30 秒。
 - 同一连接只允许一个未完成 challenge；重复 `REGISTER` → `ERROR(BAD_REQUEST)`。
@@ -254,15 +252,15 @@ Client                                   Server
 Proof 计算：
 
 ```text
-key   = SHA-256(服务端共享密码 或 设备 Token)
+key   = SHA-256(服务端共享密码)
 msg   = "netrelay-auth-v1\n" + device_id + "\n" + nonce + "\n" + ts
 proof = base64url(HMAC-SHA256(key, msg))
 ```
 
-免凭证模式下（服务端未设置密码且设备未配置 Token）服务端不校验 proof。
+免凭证模式下（服务端未设置密码）服务端不校验 proof。
 
 - `ts` 使用 CHALLENGE 中的值，不要求客户端时钟准确。
-- 服务端校验：device_id 与 REGISTER 一致、nonce 一致且未过期；无密码时跳过 proof 校验，有密码时常量时间比较 proof。
+- 服务端校验：AUTH 中的 device_id 与 CHALLENGE 分配的一致、nonce 一致且未过期；无密码时跳过 proof 校验，有密码时常量时间比较 proof。
 - Nonce 一次性使用；失败后必须重新 `REGISTER` 获取新 nonce。
 - 不记录 token、proof、完整 AUTH 帧。
 
@@ -342,8 +340,6 @@ proof = base64url(HMAC-SHA256(key, msg))
   "name": "web",
   "protocol": "tcp",
   "target": "127.0.0.1:8080",
-  "access": "allowlist",
-  "allowed_devices": ["dev_q2g3octfbmytrpbli2q4cecyau"],
   "description": "A 的本地 Web 服务"
 }
 ```
@@ -355,8 +351,6 @@ proof = base64url(HMAC-SHA256(key, msg))
 | `name` | string | 是 | 单设备唯一，`^[a-z0-9][a-z0-9_-]{0,31}$` |
 | `protocol` | string | 否 | v1 固定 `tcp`；缺省为 `tcp`，其他值返回 `BAD_REQUEST` |
 | `target` | string | 是 | `host:port`，≤ 255 字节；不支持 URL/scheme；由发布者本地拨号 |
-| `access` | string | 是 | `public` / `allowlist` / `private` |
-| `allowed_devices` | string[] | 条件 | `allowlist` 必填；≤ 64 个 |
 | `description` | string | 否 | ≤ 200 字符 |
 
 Service ID 计算：
@@ -365,9 +359,8 @@ Service ID 计算：
 service_id = "svc_" + hex(SHA-256(device_id + "\n" + name))[:20]
 ```
 
-- 同名重复发布 = 更新（target/access/description 可改），`state="updated"`；Service ID 不变。
+- 同名重复发布 = 更新（target/description 可改），`state="updated"`；Service ID 不变。
 - 超过 `max_services` → `ERROR(LIMIT_EXCEEDED)`。
-- 设备无发布权限 → `ERROR(FORBIDDEN)`。
 
 响应：
 
@@ -414,7 +407,6 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + name))[:20]
       "name": "web",
       "protocol": "tcp",
       "description": "A 的本地 Web 服务",
-      "access": "allowlist",
       "online": true,
       "updated_at": 1765000002
     }
@@ -425,13 +417,9 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + name))[:20]
 
 过滤规则：
 
-- 只返回请求者有权访问的服务。
-- `public`：所有已认证设备可见。
-- `allowlist`：仅 `allowed_devices` 中的设备与发布者可见。
-- `private`：仅发布者可见（用于自测/本机回环）。
-- 设备级权限进一步限制：若请求者的 `allowed_owners` 不包含目标设备，则不可见。
-- 未授权服务不出现在列表中，避免泄露存在性。
+- 所有已认证设备可见全部在线设备发布的服务（没有 ACL 过滤）。
 - `include_self=false` 时排除自己的服务。
+- 服务 ID 在会话内确定；目标设备重连并重新发布后按 `device_name + name` 重新解析。
 
 服务事件：
 
@@ -439,7 +427,7 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + name))[:20]
 { "event": "published", "service": { "...同列表示例..." } }
 ```
 
-`event`：`published` | `updated` | `unpublished` | `online` | `offline`。仅推送给有权看到该服务的设备；发布者始终收到自己的事件。服务端可以对短时间内的多次变更做 200ms 合并。
+`event`：`published` | `updated` | `unpublished` | `online` | `offline`。广播给所有已认证设备。服务端可以对短时间内的多次变更做 200ms 合并。
 
 ## 5. 逻辑流
 
@@ -451,11 +439,11 @@ B core                Server                     A core
   | OPEN_STREAM(17)      |                         |
   | service_id=svc_web   |                         |
   |--------------------->|                         |
-  |                      | 校验 B 身份/ACL/在线     |
+  |                      | 校验 B 身份/在线         |
   |                      | OPEN_STREAM(18)         |
   |                      | service_id, origin=B    |
   |                      |------------------------>|
-  |                      |                         | 校验 service 属于 A
+  |                      |                         | 按 service_name 匹配
   |                      |                         | dial 127.0.0.1:8080
   |                      |<---- STREAM_ACCEPT(18)--|
   |<-- STREAM_ACCEPT(17)-|                         |
@@ -468,8 +456,8 @@ B core                Server                     A core
 
 关键规则：
 
-1. 服务端必须先完成 ACL/在线校验，才向 A 打开流。
-2. A 必须先校验 `service_id` 属于自己且当前已发布，才拨号；否则 `STREAM_REJECT(FORBIDDEN/NOT_FOUND)`。
+1. 服务端必须先完成身份/在线校验，才向 A 打开流。
+2. A 按 `service_name` 匹配本机已发布的服务，才拨号；否则 `STREAM_REJECT(NOT_FOUND)`。
 3. 服务端必须在向 B 发送 `STREAM_ACCEPT` **之前**建立 pair 映射，确保 A 的首个 DATA 能被路由。
 4. B 在收到 `STREAM_ACCEPT` 之前不得发送 DATA；A 在发送 `STREAM_ACCEPT` 之前不得发送 DATA。
 5. A 拨号失败 → `STREAM_REJECT`，服务端向 B 转发拒绝并清理两条流。
@@ -518,8 +506,8 @@ Server → A：
 { "code": 6, "message": "service offline" }
 ```
 
-- `message` ≤ 200 字符，不得包含内部地址、Token、堆栈。
-- 服务端转发拒绝时使用相同 code；`OFFLINE` 表示发布者离线，`NOT_FOUND` 表示服务不存在/已撤销，`FORBIDDEN` 表示 ACL 拒绝，`LIMIT_EXCEEDED` 表示流数超限，`TIMEOUT` 表示拨号/接受超时。
+- `message` ≤ 200 字符，不得包含内部地址、密码、堆栈。
+- 服务端转发拒绝时使用相同 code；`OFFLINE` 表示发布者离线，`NOT_FOUND` 表示服务不存在/已撤销，`FORBIDDEN` 表示无权限，`LIMIT_EXCEEDED` 表示流数超限，`TIMEOUT` 表示拨号/接受超时。
 - 拒绝后双方立即释放流，不发送 DATA。
 
 ### 5.4 DATA
@@ -679,7 +667,7 @@ recv OPEN_STREAM → DIALING
 | 0 | `OK` | 成功 |
 | 1 | `BAD_REQUEST` | 字段缺失/格式错误 |
 | 2 | `UNAUTHORIZED` | 未认证/认证失败 |
-| 3 | `FORBIDDEN` | 无权限（ACL/设备级） |
+| 3 | `FORBIDDEN` | 无权限（例如非服务所有者撤销） |
 | 4 | `NOT_FOUND` | 设备/服务/流不存在 |
 | 5 | `CONFLICT` | 服务名冲突/重复操作冲突 |
 | 6 | `OFFLINE` | 目标设备离线 |
@@ -798,7 +786,7 @@ S -> A  CLOSE_STREAM sid=18 flags=FIN
 11. 未授权 `service_id` 不泄露存在性。
 12. 会话关闭时所有流、pair、队列、定时器释放。
 13. 任何 goroutine 阻塞都有超时或 context 取消路径。
-14. 任何错误都不得 panic；不得记录 Token/proof。
+14. 任何错误都不得 panic；不得记录密码/proof。
 
 ## 11. 版本兼容策略
 

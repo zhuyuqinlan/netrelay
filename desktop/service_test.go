@@ -44,20 +44,3 @@ func TestRequestBeforeConfig(t *testing.T) {
 		t.Fatal("expected error for unknown method")
 	}
 }
-
-func TestGenerateDevice(t *testing.T) {
-	svc := NewService()
-	got, err := svc.Request("device.generate", nil)
-	if err != nil {
-		t.Fatalf("device.generate: %v", err)
-	}
-	m := got.(map[string]any)
-	id, _ := m["device_id"].(string)
-	if !strings.HasPrefix(id, "dev_") {
-		t.Fatalf("invalid device id: %+v", m)
-	}
-	// 连接凭证来自服务端启动密码，客户端不生成。
-	if token, _ := m["token"].(string); token != "" {
-		t.Fatalf("client should not generate a credential, got %q", token)
-	}
-}
