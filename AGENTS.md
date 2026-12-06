@@ -62,7 +62,7 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 ## CI / 发布
 
 - `.github/workflows/ci.yml`：push `main` 或 PR 时跑 Go lint/test（`-race`）、交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建 + Linux 打包。
-- `.github/workflows/release.yml`：推送 `v*` tag 触发，复用 CI 后构建服务端发行包与 Linux/Windows 桌面安装包，校验后创建 GitHub Release。macOS 默认跳过，需设仓库变量 `NETRELAY_BUILD_MACOS=true` 启用（未签名）。
+- `.github/workflows/release.yml`：推送 `v*` tag 触发，复用 CI 后构建服务端发行包与 Linux/Windows（x64 + ARM64）桌面安装包，校验后创建 GitHub Release。不再发布 macOS 产物。
 - 本地归档：`make release` 生成产物 + `SHA256SUMS`，`make verify` 校验。
 
 ## 文档参考

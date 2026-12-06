@@ -124,9 +124,13 @@ jobs:
           retention-days: 3
 
   desktop-windows:
-    name: Desktop Windows (NSIS)
+    name: Desktop Windows ${{ matrix.arch }} (NSIS)
     needs: ci
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -174,69 +178,19 @@ jobs:
 
       - name: Build installer
         shell: bash
-        run: bash ./scripts/package-desktop.sh windows amd64 "${{ steps.version.outputs.version }}"
+        run: bash ./scripts/package-desktop.sh windows ${{ matrix.arch }} "${{ steps.version.outputs.version }}"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-windows
-          path: dist/netrelay-client-*
-          if-no-files-found: error
-          retention-days: 3
-
-  desktop-macos:
-    name: Desktop macOS (universal, unsigned)
-    needs: ci
-    # macos-14 镜像已于 2026-11-02 退役，请求该标签的作业会被直接取消。
-    runs-on: macos-15
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Install Wails
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: desktop/frontend/pnpm-lock.yaml
-
-      - name: Install frontend dependencies
-        run: pnpm --dir desktop/frontend install --frozen-lockfile
-
-      - name: Derive version from tag
-        id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Build installer
-        run: ./scripts/package-desktop.sh macos universal "${{ steps.version.outputs.version }}"
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-macos
+          name: desktop-windows-${{ matrix.arch }}
           path: dist/netrelay-client-*
           if-no-files-found: error
           retention-days: 3
 
   verify:
     name: Verify artifacts
-    needs: [build-go, desktop-linux, desktop-windows, desktop-macos]
+    needs: [build-go, desktop-linux, desktop-windows]
     if: ${{ always() && needs.build-go.result == 'success' && needs.desktop-linux.result == 'success' && needs.desktop-windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -268,6 +222,18 @@ jobs:
             exit 1
           fi
           echo "RPM: ${files[*]}"
+
+      - name: Require Windows amd64 and arm64 installers
+        run: |
+          shopt -s nullglob
+          for arch in amd64 arm64; do
+            files=(dist/netrelay-client-*-windows-$arch-setup.exe)
+            if [ ${#files[@]} -eq 0 ]; then
+              echo "缺少 Windows $arch 安装包" >&2
+              exit 1
+            fi
+            echo "Windows $arch: ${files[*]}"
+          done
 
       - name: Generate SHA256SUMS
         run: |
@@ -337,11 +303,8 @@ jobs:
             echo "### 说明"
             echo
             echo "- Linux 桌面安装包提供 AppImage、deb 与 rpm。"
-            echo "- Windows 桌面安装包为 x64（amd64）NSIS，未签名，SmartScreen 可能提示。"
-            if compgen -G "dist/netrelay-client-*-macos-*.dmg" > /dev/null; then
-              echo "- macOS 安装包为 universal（Intel + Apple Silicon），未签名/未公证，需手动放行。"
-            fi
-            echo "- 服务端只发布 Linux（amd64/arm64）；桌面安装包覆盖 Linux 与 Windows，macOS 构建成功时一并发布。"
+            echo "- Windows 桌面安装包提供 x64（amd64）与 ARM64 两种 NSIS 安装包，未签名，SmartScreen 可能提示。"
+            echo "- 服务端只发布 Linux（amd64/arm64）；桌面安装包覆盖 Linux 与 Windows（amd64/arm64）。"
             echo
             if [ -n "$prev" ]; then
               echo "**完整变更**：https://github.com/${GITHUB_REPOSITORY}/compare/${prev}...${tag}"

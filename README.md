@@ -73,7 +73,7 @@ make package-desktop # 生成安装包（Linux: AppImage/deb/rpm）
 GitHub Actions 位于 `.github/workflows/`：
 
 - `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建与 Linux 安装包检查；也可被发布流程复用。
-- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端发行包、Linux（AppImage/deb/rpm）、Windows（x64 NSIS）与 macOS universal 桌面安装包，校验后创建或更新 GitHub Release。macOS 产物未签名/未公证，构建失败不阻塞发布。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端发行包、Linux（AppImage/deb/rpm）与 Windows（x64/ARM64 NSIS）桌面安装包，校验后创建或更新 GitHub Release。Windows 产物未签名，SmartScreen 可能提示。
 
 ```bash
 git tag v1.0.0

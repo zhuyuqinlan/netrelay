@@ -27,7 +27,8 @@ case "$platform" in
     src_dir="bin"
     ;;
   windows)
-    wails3 task windows:package VERSION="$version"
+    # ARCH 传给 Wails：Windows 同时构建 amd64 与 arm64 安装包。
+    wails3 task windows:package VERSION="$version" ARCH="$arch"
     src_dir="bin"
     ;;
   macos)
@@ -72,7 +73,7 @@ case "$platform" in
     copy_one "$(pick "desktop/$src_dir/*.rpm")" "netrelay-client-$version-linux-$arch.rpm"
     ;;
   windows)
-    copy_one "$(pick "desktop/$src_dir/*installer.exe")" "netrelay-client-$version-windows-$arch-setup.exe"
+    copy_one "$(pick "desktop/$src_dir/netrelay-client-$arch-installer.exe")" "netrelay-client-$version-windows-$arch-setup.exe"
     ;;
   macos)
     copy_one "$(pick "desktop/$src_dir/*.dmg")" "netrelay-client-$version-macos-$arch.dmg"
