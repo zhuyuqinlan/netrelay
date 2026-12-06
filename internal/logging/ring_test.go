@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"sync"
@@ -14,6 +15,20 @@ func testLogger(r *Ring) *slog.Logger {
 	return slog.New(r.Wrap(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
 		Level: slog.LevelDebug,
 	})))
+}
+
+func TestQueryEmptyReturnsNonNil(t *testing.T) {
+	r := NewRing(4)
+	got := r.Query("", 0)
+	if got == nil {
+		t.Fatal("空 Ring 的 Query 必须返回非 nil 切片，否则 JSON 会编码为 null")
+	}
+	if len(got) != 0 {
+		t.Fatalf("expected empty, got %d", len(got))
+	}
+	if b, err := json.Marshal(got); err != nil || string(b) != "[]" {
+		t.Fatalf("空结果 JSON 应为 []，得到 %s (err=%v)", b, err)
+	}
 }
 
 // TestQueryBasicOrder 覆盖基本写入与 Query 顺序。

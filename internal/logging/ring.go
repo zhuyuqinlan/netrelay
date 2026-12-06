@@ -69,7 +69,7 @@ func (r *Ring) add(e Entry) {
 // minLevel 为空时不过滤；limit <= 0 时默认 200，最大 2000。
 func (r *Ring) Query(minLevel string, limit int) []Entry {
 	if r == nil {
-		return nil
+		return []Entry{}
 	}
 	if limit <= 0 {
 		limit = defaultQueryLimit
@@ -86,7 +86,8 @@ func (r *Ring) Query(minLevel string, limit int) []Entry {
 
 	total := len(r.buf)
 	if total == 0 {
-		return nil
+		// 返回非 nil 空切片，保证 JSON 编码为 [] 而不是 null。
+		return []Entry{}
 	}
 
 	// 按从旧到新的顺序遍历：未满时从 0 开始，已满时从 next 开始。
