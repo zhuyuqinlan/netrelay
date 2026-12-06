@@ -36,7 +36,7 @@ const series = computed(() => {
   <svg v-if="series" class="spark" :viewBox="`0 0 ${width} ${height}`" preserveAspectRatio="none" aria-hidden="true">
     <defs>
       <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#0e8f9c" stop-opacity="0.25" />
+        <stop offset="0%" stop-color="#0e8f9c" stop-opacity="0.22" />
         <stop offset="100%" stop-color="#0e8f9c" stop-opacity="0" />
       </linearGradient>
     </defs>

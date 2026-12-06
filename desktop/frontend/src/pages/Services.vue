@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import Chip from '../components/Chip.vue'
-import Icon from '../components/Icon.vue'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { Delete, Plus } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { coreRequest } from '../api'
 import { refreshConfigAndLists, setError, store } from '../store'
 import type { PublishEntry, PublishParams } from '../types'
@@ -15,47 +14,47 @@ interface PublishedRow extends PublishEntry {
 }
 
 const published = computed<PublishedRow[]>(() => {
-  const cfg = store.config
-  const list = cfg?.publish ?? []
+  const list = store.config?.publish ?? []
   const selfId = store.status?.device_id
-  // 用服务列表中的在线状态补充
   return list.map((p) => {
     const svc = store.services.find((s) => s.device_id === selfId && s.name === p.name)
     return { ...p, online: !!svc?.online, service_id: svc?.service_id }
   })
 })
-// 若配置里没有 publish，用 status.published 数量给出占位提示
 const publishedCountOnly = computed(() => published.value.length === 0 && (store.status?.published ?? 0) > 0)
-
 const accessible = computed(() => store.services.filter((s) => s.device_id !== store.status?.device_id))
 const offline = computed(() => !store.status?.online)
 
-// ---------- 发布表单 ----------
-const form = reactive<PublishParams>({ name: '', target: '', description: '' })
-const errors = reactive<{ name?: string; target?: string }>({})
+// ---------- 发布表单（弹窗） ----------
+const showPublish = ref(false)
 const submitting = ref(false)
+const formRef = ref<FormInstance>()
+const form = reactive<PublishParams>({ name: '', target: '', description: '' })
+const rules: FormRules = {
+  name: [{ required: true, message: '请输入服务名称', trigger: 'blur' }],
+  target: [{ required: true, message: '请输入本地目标地址', trigger: 'blur' }],
+}
 
-function validate(): boolean {
-  errors.name = form.name.trim() ? undefined : '请输入服务名称'
-  errors.target = form.target.trim() ? undefined : '请输入本地目标地址'
-  return !errors.name && !errors.target
+function openPublish(): void {
+  form.name = ''
+  form.target = ''
+  form.description = ''
+  showPublish.value = true
 }
 
 async function submit(): Promise<void> {
-  if (!validate()) return
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
   submitting.value = true
   try {
-    const params: PublishParams = {
+    await coreRequest('services.publish', {
       name: form.name.trim(),
       target: form.target.trim(),
       description: form.description?.trim() || undefined,
-    }
-    await coreRequest('services.publish', params)
-    // 刷新配置与服务列表
+    })
     await refreshConfigAndLists()
-    form.name = ''
-    form.target = ''
-    form.description = undefined
+    showPublish.value = false
+    ElMessage.success('已发布服务')
   } catch (err) {
     setError(err)
   } finally {
@@ -64,166 +63,110 @@ async function submit(): Promise<void> {
 }
 
 // ---------- 撤销发布 ----------
-const revokeTarget = ref<PublishedRow | null>(null)
-const revoking = ref(false)
-
-async function doRevoke(): Promise<void> {
-  if (!revokeTarget.value) return
-  revoking.value = true
+async function revoke(row: PublishedRow): Promise<void> {
   try {
-    await coreRequest('services.unpublish', { name: revokeTarget.value.name })
+    await ElMessageBox.confirm(`撤销后其他设备将立即无法访问「${row.name}」。`, '撤销发布', {
+      type: 'warning',
+      confirmButtonText: '撤销',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger',
+    })
+  } catch {
+    return
+  }
+  try {
+    await coreRequest('services.unpublish', { name: row.name })
     await refreshConfigAndLists()
+    ElMessage.success('已撤销发布')
   } catch (err) {
     setError(err)
-  } finally {
-    revoking.value = false
-    revokeTarget.value = null
   }
 }
 </script>
 
 <template>
-  <section class="page" aria-labelledby="svc-title">
+  <section class="page">
     <div class="page-head">
       <div>
-        <h1 id="svc-title">服务</h1>
+        <h1>服务</h1>
         <p class="sub">把本地端口发布给其他设备，或访问他人发布的服务</p>
       </div>
+      <el-button type="primary" :icon="Plus" :disabled="offline" @click="openPublish">发布服务</el-button>
     </div>
 
-    <div v-if="offline" class="notice warn" role="status">
-      当前离线：发布与撤销操作在重新连接前不可用。
-    </div>
+    <el-alert v-if="offline" type="warning" :closable="false" show-icon title="当前离线，发布与撤销会在重新连接后生效。" />
 
-    <!-- 可访问服务 -->
-    <div class="card">
-      <div class="card-head">
-        <h2>可访问服务</h2>
-        <span class="dim" style="font-size: 12px">{{ accessible.length }} 个</span>
-      </div>
-      <div class="card-body tight table-wrap">
-        <div v-if="store.loading" aria-busy="true" style="padding: 8px 0">
-          <div v-for="i in 2" :key="i" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; padding: 12px 16px">
-            <div class="skeleton" /><div class="skeleton" /><div class="skeleton" />
-          </div>
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-header">
+          <span>可访问服务</span>
+          <span class="count">{{ accessible.length }} 个</span>
         </div>
-        <table v-else-if="accessible.length">
-          <thead>
-            <tr>
-              <th>名称</th>
-              <th>提供设备</th>
-              <th>协议</th>
-              <th>状态</th>
-              <th>更新时间</th>
-              <th>描述</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="s in accessible" :key="s.service_id">
-              <td><strong>{{ s.name }}</strong></td>
-              <td>{{ s.device_name }}</td>
-              <td class="mono">{{ s.protocol }}</td>
-              <td><Chip :tone="s.online ? 'ok' : 'muted'">{{ s.online ? '在线' : '离线' }}</Chip></td>
-              <td class="dim">{{ formatRelative(s.updated_at) }}</td>
-              <td class="dim">{{ s.description ?? '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-else class="empty">
-          <Icon name="inbox" :size="28" />
-          <div>暂无可访问的服务</div>
+      </template>
+      <el-skeleton v-if="store.loading && accessible.length === 0" :rows="3" animated />
+      <el-empty v-else-if="accessible.length === 0" description="暂无可访问的服务" :image-size="64" />
+      <div v-else class="rows" style="margin: -14px">
+        <div v-for="s in accessible" :key="s.service_id" class="row">
+          <div class="row-main">
+            <span class="row-title">{{ s.name }}</span>
+            <el-tag v-if="s.protocol" size="small" effect="plain">{{ s.protocol }}</el-tag>
+            <el-tag :type="s.online ? 'success' : 'info'" size="small" effect="light" round>
+              {{ s.online ? '在线' : '离线' }}
+            </el-tag>
+          </div>
+          <div class="row-sub">{{ s.device_name }} · {{ formatRelative(s.updated_at) }}</div>
+          <div v-if="s.description" class="row-desc">{{ s.description }}</div>
         </div>
       </div>
-    </div>
+    </el-card>
 
-    <!-- 我的发布 -->
-    <div class="card">
-      <div class="card-head">
-        <h2>我的发布</h2>
-        <span class="dim" style="font-size: 12px">{{ published.length || store.status?.published || 0 }} 个</span>
-      </div>
-      <div class="card-body tight">
-        <table v-if="published.length">
-          <thead>
-            <tr>
-              <th>名称</th>
-              <th>本地目标</th>
-              <th>状态</th>
-              <th>描述</th>
-              <th><span class="sr">操作</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="p in published" :key="p.name">
-              <td><strong>{{ p.name }}</strong></td>
-              <td class="mono">{{ p.target }}</td>
-              <td><Chip :tone="offline ? 'muted' : p.online ? 'ok' : 'warn'" :dot="false">{{ offline ? '离线' : p.online ? '在线' : '已发布' }}</Chip></td>
-              <td class="dim">{{ p.description ?? '—' }}</td>
-              <td style="text-align: right">
-                <button type="button" class="btn sm danger" :disabled="offline || revoking" @click="revokeTarget = p">
-                  <Icon name="trash" :size="14" /> 撤销
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-else-if="publishedCountOnly" class="empty">
-          核心报告已发布 {{ store.status?.published }} 个服务，但配置中未找到对应条目。
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-header">
+          <span>我的发布</span>
+          <span class="count">{{ published.length || store.status?.published || 0 }} 个</span>
         </div>
-        <div v-else class="empty">
-          <Icon name="inbox" :size="28" />
-          <div>尚未发布任何服务，使用下方表单发布第一个</div>
+      </template>
+      <el-empty v-if="publishedCountOnly" description="核心报告已有发布，但配置中未找到对应条目。" :image-size="64" />
+      <el-empty v-else-if="published.length === 0" description="尚未发布任何服务" :image-size="64" />
+      <div v-else class="rows" style="margin: -14px">
+        <div v-for="p in published" :key="p.name" class="row with-action">
+          <div class="row-body">
+            <div class="row-main">
+              <span class="row-title">{{ p.name }}</span>
+              <el-tag :type="offline ? 'info' : p.online ? 'success' : 'warning'" size="small" effect="light" round>
+                {{ offline ? '离线' : p.online ? '在线' : '已发布' }}
+              </el-tag>
+            </div>
+            <div class="row-sub mono">{{ p.target }}</div>
+            <div v-if="p.description" class="row-desc">{{ p.description }}</div>
+          </div>
+          <div class="row-actions">
+            <el-tooltip content="撤销发布" placement="left">
+              <el-button text type="danger" :icon="Delete" :disabled="offline" aria-label="撤销发布" @click="revoke(p)" />
+            </el-tooltip>
+          </div>
         </div>
       </div>
-    </div>
+    </el-card>
 
-    <!-- 发布表单 -->
-    <div class="card">
-      <div class="card-head"><h2>发布新服务</h2></div>
-      <form class="card-body" novalidate @submit.prevent="submit">
-        <div class="form-grid">
-          <div class="field">
-            <label for="pub-name">服务名称</label>
-            <input id="pub-name" v-model="form.name" type="text" placeholder="如 web" :aria-invalid="!!errors.name" required />
-            <span v-if="errors.name" class="invalid">{{ errors.name }}</span>
-          </div>
-          <div class="field">
-            <label for="pub-target">本地目标地址</label>
-            <input id="pub-target" v-model="form.target" type="text" placeholder="127.0.0.1:8080" :aria-invalid="!!errors.target" required />
-            <span v-if="errors.target" class="invalid">{{ errors.target }}</span>
-            <span v-else class="hint">host:port，本机可访问的地址</span>
-          </div>
-          <div class="field">
-            <label for="pub-desc">描述</label>
-            <input id="pub-desc" v-model="form.description" type="text" placeholder="可选" />
-          </div>
-        </div>
-        <div class="form-actions">
-          <button type="submit" class="btn primary" :disabled="submitting || offline">
-            <Icon name="plus" /> {{ submitting ? '发布中…' : '发布服务' }}
-          </button>
-        </div>
-      </form>
-    </div>
-
-    <ConfirmDialog
-      :open="revokeTarget !== null"
-      title="撤销发布"
-      :message="`确定撤销「${revokeTarget?.name ?? ''}」？其他设备将立即无法访问该服务。`"
-      confirm-text="撤销"
-      danger
-      @confirm="doRevoke"
-      @cancel="revokeTarget = null"
-    />
+    <el-dialog v-model="showPublish" title="发布本地服务" width="420px" align-center destroy-on-close :close-on-click-modal="false">
+      <el-alert type="info" :closable="false" show-icon title="发布后，其他设备可通过设备名称访问这个本地地址。" style="margin-bottom: 14px" />
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
+        <el-form-item label="服务名称" prop="name">
+          <el-input v-model="form.name" placeholder="如 web" autocomplete="off" />
+        </el-form-item>
+        <el-form-item label="本地目标地址" prop="target">
+          <el-input v-model="form.target" placeholder="127.0.0.1:8080" autocomplete="off" />
+        </el-form-item>
+        <el-form-item label="描述（可选）">
+          <el-input v-model="form.description" placeholder="便于识别的说明" autocomplete="off" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showPublish = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submit">发布</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
-
-<style scoped>
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-</style>

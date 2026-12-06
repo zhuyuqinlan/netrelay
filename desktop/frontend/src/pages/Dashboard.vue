@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Chip from '../components/Chip.vue'
 import Sparkline from '../components/Sparkline.vue'
 import { store } from '../store'
 import { formatBytes, formatTime, formatUptime } from '../format'
@@ -14,104 +13,120 @@ const traffic = computed(() =>
     return prev ? { in: Math.max(0, h.bytes_in - prev.bytes_in), out: Math.max(0, h.bytes_out - prev.bytes_out) } : { in: 0, out: 0 }
   }),
 )
+const session = computed(() => {
+  const id = s.value?.session_id
+  return id ? `${id.slice(0, 10)}…` : '无活动会话'
+})
 </script>
 
 <template>
-  <section class="page" aria-labelledby="dash-title">
+  <section class="page">
     <div class="page-head">
       <div>
-        <h1 id="dash-title">仪表盘</h1>
+        <h1>仪表盘</h1>
         <p class="sub">本机在 NetRelay 网络中的实时概况</p>
       </div>
-      <span v-if="s" class="mono dim" style="font-size: 12px">运行时长 {{ formatUptime(s.uptime_ms) }}</span>
+      <span v-if="s" class="uptime">已运行 {{ formatUptime(s.uptime_ms) }}</span>
     </div>
 
-    <!-- 首次加载骨架 -->
-    <div v-if="!s" class="stats-grid" aria-busy="true" aria-label="加载中">
-      <div v-for="i in 6" :key="i" class="card stat">
-        <div class="skeleton" style="width: 40%; margin-bottom: 10px" />
-        <div class="skeleton" style="width: 70%; height: 28px" />
-      </div>
-    </div>
+    <el-skeleton v-if="!s" :rows="8" animated />
 
     <template v-else>
-      <div class="stats-grid">
-        <div class="card stat hero">
-          <span class="accent-bar" />
-          <div class="hero-row">
-            <Chip :tone="s.online ? 'ok' : 'warn'">{{ s.online ? '在线' : '离线' }}</Chip>
-            <Chip tone="muted" :dot="false">{{ s.session_id ? `会话 ${s.session_id.slice(0, 12)}…` : '无活动会话' }}</Chip>
-          </div>
+      <el-card class="hero-card" shadow="never">
+        <div class="dash-device">
           <div>
-            <div class="label">本机设备</div>
-            <div class="value small">{{ s.device_name }}</div>
-            <div class="mono dim" style="margin-top: 4px; font-size: 12px; word-break: break-all">{{ s.device_id }}</div>
+            <div class="name">{{ s.device_name || '未命名设备' }}</div>
+            <div class="id mono">{{ s.device_id || '等待服务器分配设备 ID' }}</div>
           </div>
-          <div>
-            <div class="label">服务器</div>
-            <div class="mono" style="font-size: 12.5px; word-break: break-all">{{ s.server_url }}</div>
-            <div class="dim" style="font-size: 12px; margin-top: 2px">
-              {{ s.connected_at ? `连接于 ${formatTime(s.connected_at)}` : '尚未建立连接' }}
-            </div>
-          </div>
+          <el-tag :type="s.online ? 'success' : 'info'" effect="light" round>
+            {{ s.online ? '在线' : '离线' }}
+          </el-tag>
         </div>
+        <el-divider style="margin: 12px 0" />
+        <div class="kv-line">
+          <span>服务器</span>
+          <code>{{ s.server_url || '—' }}</code>
+        </div>
+        <div class="kv-line">
+          <span>连接时间</span>
+          <span>{{ s.connected_at ? formatTime(s.connected_at) : '尚未建立连接' }}</span>
+        </div>
+        <div class="kv-line">
+          <span>会话</span>
+          <span class="mono">{{ session }}</span>
+        </div>
+      </el-card>
 
-        <div class="card stat">
-          <div class="label">在线设备</div>
-          <div class="value">{{ onlineDevices }}<span class="dim" style="font-size: 15px"> / {{ store.devices.length }}</span></div>
-        </div>
-        <div class="card stat">
-          <div class="label">已发布服务</div>
-          <div class="value">{{ s.published }}</div>
-          <div class="dim" style="font-size: 12px">可访问 {{ s.services }} 个</div>
-        </div>
-        <div class="card stat">
-          <div class="label">端口映射</div>
-          <div class="value">{{ s.mappings }}</div>
-        </div>
-        <div class="card stat">
-          <div class="label">活动流</div>
-          <div class="value">{{ s.streams_open }}</div>
-          <div class="dim" style="font-size: 12px">累计 {{ s.streams_total }}</div>
-        </div>
-        <div class="card stat">
-          <div class="label">重连次数</div>
-          <div class="value">{{ s.reconnects }}</div>
-        </div>
-
-        <div class="card stat hero">
-          <div class="traffic">
-            <div>
-              <div class="label">下行 · 接收</div>
-              <div class="num" style="color: var(--accent-strong)">{{ formatBytes(s.bytes_in) }}</div>
-            </div>
-            <div>
-              <div class="label">上行 · 发送</div>
-              <div class="num">{{ formatBytes(s.bytes_out) }}</div>
-            </div>
-          </div>
-          <Sparkline :points="traffic" :width="600" :height="44" />
-          <div class="dim" style="font-size: 12px; display: flex; gap: 16px">
-            <span><i style="display: inline-block; width: 14px; height: 2px; background: var(--accent); vertical-align: middle; margin-right: 4px" />下行速率</span>
-            <span><i style="display: inline-block; width: 14px; border-top: 2px dashed #9aa4ab; vertical-align: middle; margin-right: 4px" />上行速率</span>
-          </div>
-        </div>
+      <div class="stat-grid">
+        <el-card class="stat-card" shadow="never">
+          <div class="stat-label">在线设备</div>
+          <div class="stat-value">{{ onlineDevices }}<span class="unit"> / {{ store.devices.length }}</span></div>
+        </el-card>
+        <el-card class="stat-card" shadow="never">
+          <div class="stat-label">已发布服务</div>
+          <div class="stat-value">{{ s.published }}</div>
+          <div class="stat-foot">可访问 {{ s.services }} 个</div>
+        </el-card>
+        <el-card class="stat-card" shadow="never">
+          <div class="stat-label">端口映射</div>
+          <div class="stat-value">{{ s.mappings }}</div>
+        </el-card>
+        <el-card class="stat-card" shadow="never">
+          <div class="stat-label">活动流</div>
+          <div class="stat-value">{{ s.streams_open }}</div>
+          <div class="stat-foot">累计 {{ s.streams_total }}</div>
+        </el-card>
+        <el-card class="stat-card" shadow="never">
+          <div class="stat-label">重连次数</div>
+          <div class="stat-value">{{ s.reconnects }}</div>
+        </el-card>
+        <el-card class="stat-card" shadow="never">
+          <div class="stat-label">流量总量</div>
+          <div class="stat-value">{{ formatBytes(s.bytes_in + s.bytes_out) }}</div>
+        </el-card>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <h2>最近日志</h2>
-          <span class="dim" style="font-size: 12px">最新 5 条</span>
+      <el-card shadow="never">
+        <div class="card-header" style="margin-bottom: 10px">流量趋势</div>
+        <div class="traffic-numbers">
+          <div>
+            <div class="label">下行 · 接收</div>
+            <div class="num in">{{ formatBytes(s.bytes_in) }}</div>
+          </div>
+          <div>
+            <div class="label">上行 · 发送</div>
+            <div class="num">{{ formatBytes(s.bytes_out) }}</div>
+          </div>
         </div>
-        <div v-if="recentLogs.length === 0" class="empty">暂无日志</div>
-        <div v-else>
-          <div v-for="(l, i) in recentLogs" :key="i" class="log-line">
+        <Sparkline :points="traffic" :width="600" :height="44" />
+        <div class="legend">
+          <span><i class="line-in" />下行速率</span>
+          <span><i class="line-out" />上行速率</span>
+        </div>
+      </el-card>
+
+      <el-card shadow="never" class="recent-card">
+        <template #header>
+          <div class="card-header">
+            <span>最近日志</span>
+            <span class="count">最新 5 条</span>
+          </div>
+        </template>
+        <el-empty v-if="recentLogs.length === 0" description="暂无日志" :image-size="56" />
+        <div v-else style="margin: -14px">
+          <div v-for="(l, i) in recentLogs" :key="i" class="recent-log">
             <span class="t">{{ formatTime(l.time).slice(-8) }}</span>
             <span class="lv" :class="`lv-${l.level}`">{{ l.level.toUpperCase() }}</span>
             <span class="m">{{ l.message }}</span>
           </div>
         </div>
-      </div>
+      </el-card>
     </template>
   </section>
 </template>
+
+<style scoped>
+.traffic-numbers {
+  margin-bottom: 8px;
+}
+</style>

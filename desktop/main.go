@@ -44,12 +44,12 @@ func main() {
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "NetRelay",
-		Width:            420,
-		Height:           640,
-		MinWidth:         360,
-		MinHeight:        480,
+		Width:            460,
+		Height:           720,
+		MinWidth:         380,
+		MinHeight:        520,
 		URL:              "/",
-		BackgroundColour: application.NewRGB(6, 7, 15),
+		BackgroundColour: application.NewRGB(244, 246, 247),
 		Linux: application.LinuxWindow{
 			Icon: appIcon,
 		},

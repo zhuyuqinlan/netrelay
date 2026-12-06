@@ -185,9 +185,8 @@ jobs:
           retention-days: 3
 
   desktop-macos:
-    name: Desktop macOS (unsigned)
+    name: Desktop macOS (universal, unsigned)
     needs: ci
-    if: ${{ vars.NETRELAY_BUILD_MACOS == 'true' }}
     runs-on: macos-14
     continue-on-error: true
     steps:
@@ -224,7 +223,7 @@ jobs:
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Build installer
-        run: ./scripts/package-desktop.sh macos arm64 "${{ steps.version.outputs.version }}"
+        run: ./scripts/package-desktop.sh macos universal "${{ steps.version.outputs.version }}"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -236,7 +235,8 @@ jobs:
 
   verify:
     name: Verify artifacts
-    needs: [build-go, desktop-linux, desktop-windows]
+    needs: [build-go, desktop-linux, desktop-windows, desktop-macos]
+    if: ${{ always() && needs.build-go.result == 'success' && needs.desktop-linux.result == 'success' && needs.desktop-windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -336,8 +336,11 @@ jobs:
             echo "### 说明"
             echo
             echo "- Linux 桌面安装包提供 AppImage、deb 与 rpm。"
-            echo "- Windows 安装包未签名，SmartScreen 可能提示；macOS 安装包未签名/未公证，需手动放行。"
-            echo "- 服务端只发布 Linux（amd64/arm64）；桌面安装包覆盖 Linux/Windows，macOS 为可选产物。"
+            echo "- Windows 桌面安装包为 x64（amd64）NSIS，未签名，SmartScreen 可能提示。"
+            if compgen -G "dist/netrelay-client-*-macos-*.dmg" > /dev/null; then
+              echo "- macOS 安装包为 universal（Intel + Apple Silicon），未签名/未公证，需手动放行。"
+            fi
+            echo "- 服务端只发布 Linux（amd64/arm64）；桌面安装包覆盖 Linux 与 Windows，macOS 构建成功时一并发布。"
             echo
             if [ -n "$prev" ]; then
               echo "**完整变更**：https://github.com/${GITHUB_REPOSITORY}/compare/${prev}...${tag}"

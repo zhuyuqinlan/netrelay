@@ -1,5 +1,14 @@
 // 通用格式化工具
 
+/** 时间戳转 Date：Go 侧为 unix 秒，mock/日志可能为 ISO 字符串或毫秒 */
+function toDate(v: string | number): Date {
+  if (typeof v === 'number') {
+    // 小于 1e12 视为 unix 秒，否则视为毫秒
+    return new Date(v < 1e12 ? v * 1000 : v)
+  }
+  return new Date(v)
+}
+
 /** 字节数转为可读文本 */
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return '0 B'
@@ -27,21 +36,22 @@ export function formatUptime(ms: number): string {
   return `${sec} 秒`
 }
 
-/** ISO 时间转为本地短格式；无效值显示占位 */
-export function formatTime(iso: string | undefined | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
+/** 时间戳转为本地短格式；无效值显示占位 */
+export function formatTime(v: string | number | undefined | null): string {
+  if (v === undefined || v === null || v === '') return '—'
+  const d = toDate(v)
+  if (Number.isNaN(d.getTime())) return String(v)
   return d.toLocaleString('zh-CN', { hour12: false })
 }
 
 /** 相对时间（如"3 分钟前"） */
-export function formatRelative(iso: string | undefined | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso).getTime()
-  if (Number.isNaN(d)) return iso
-  const diff = Date.now() - d
-  if (diff < 0) return formatTime(iso)
+export function formatRelative(v: string | number | undefined | null): string {
+  if (v === undefined || v === null || v === '') return '—'
+  const d = toDate(v)
+  const ms = d.getTime()
+  if (Number.isNaN(ms)) return String(v)
+  const diff = Date.now() - ms
+  if (diff < 0) return formatTime(v)
   const s = Math.floor(diff / 1000)
   if (s < 10) return '刚刚'
   if (s < 60) return `${s} 秒前`

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
-import Icon from './Icon.vue'
+import { reactive, ref } from 'vue'
+import type { FormInstance, FormRules } from 'element-plus'
 import type { ConfigInput } from '../types'
 
 const props = withDefaults(
@@ -24,17 +24,18 @@ const form = reactive<ConfigInput>({
   log_format: props.initial.log_format ?? '',
 })
 
-const errors = reactive<{ server?: string; name?: string }>({})
-
-function validate(): boolean {
-  errors.server = /^wss?:\/\/\S+$/.test(form.server_url.trim()) ? undefined : '格式应为 ws:// 或 wss:// 地址'
-  errors.name = form.device_name.trim() ? undefined : '请输入设备名称'
-  // 服务端密码可选：服务端未设置密码时留空即可。
-  return !errors.server && !errors.name
+const formRef = ref<FormInstance>()
+const rules: FormRules = {
+  server_url: [
+    { required: true, message: '请输入服务器地址', trigger: 'blur' },
+    { pattern: /^wss?:\/\/\S+$/, message: '格式应为 ws:// 或 wss:// 地址', trigger: 'blur' },
+  ],
+  device_name: [{ required: true, message: '请输入设备名称', trigger: 'blur' }],
 }
 
-function onSubmit(): void {
-  if (!validate()) return
+async function onSubmit(): Promise<void> {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
   emit('submit', {
     server_url: form.server_url.trim(),
     device_name: form.device_name.trim(),
@@ -46,70 +47,55 @@ function onSubmit(): void {
 </script>
 
 <template>
-  <form class="cfg-form" novalidate @submit.prevent="onSubmit">
-    <div class="form-grid">
-      <div class="field span-2">
-        <label for="cfg-server">服务器地址</label>
-        <input id="cfg-server" v-model="form.server_url" type="text" placeholder="wss://example.com:32920/znet" :aria-invalid="!!errors.server" />
-        <span v-if="errors.server" class="invalid">{{ errors.server }}</span>
-      </div>
+  <el-form ref="formRef" :model="form" :rules="rules" label-position="top" size="default" novalidate @submit.prevent="onSubmit">
+    <el-form-item label="服务器地址" prop="server_url">
+      <el-input v-model="form.server_url" placeholder="wss://example.com:32920/znet" autocomplete="off" />
+      <div class="field-hint">服务端只暴露一个 TLS 端口，通常是 <code>wss://主机:32920/znet</code>。</div>
+    </el-form-item>
 
-      <div class="field">
-        <label for="cfg-name">设备名称</label>
-        <input id="cfg-name" v-model="form.device_name" type="text" placeholder="我的电脑" :aria-invalid="!!errors.name" />
-        <span v-if="errors.name" class="invalid">{{ errors.name }}</span>
-      </div>
+    <el-form-item label="设备名称" prop="device_name">
+      <el-input v-model="form.device_name" placeholder="我的电脑" autocomplete="off" />
+      <div class="field-hint">设备 ID 由服务器首次连接时自动分配，名称只需便于识别。</div>
+    </el-form-item>
 
-      <div class="field span-2">
-        <label for="cfg-password">服务端密码（可选）</label>
-        <input
-          id="cfg-password"
-          v-model="form.server_password"
-          type="password"
-          :placeholder="tokenMasked ? '留空表示保持现有密码' : '服务端配置的密码，未设置可留空'"
-        />
-        <span class="hint">
-          对应服务端配置文件的 <code>server.password</code>；若未设置，这里留空即可。
-        </span>
-      </div>
+    <el-form-item label="服务端密码">
+      <el-input
+        v-model="form.server_password"
+        type="password"
+        show-password
+        autocomplete="new-password"
+        :placeholder="tokenMasked ? '留空表示保持现有密码' : '服务端未设置可留空'"
+      />
+    </el-form-item>
 
-      <div class="field">
-        <label for="cfg-level">日志级别</label>
-        <select id="cfg-level" v-model="form.log_level">
-          <option value="debug">debug</option>
-          <option value="info">info</option>
-          <option value="warn">warn</option>
-          <option value="error">error</option>
-        </select>
-      </div>
-    </div>
+    <el-form-item label="日志级别">
+      <el-select v-model="form.log_level" style="width: 100%">
+        <el-option label="debug（最详细）" value="debug" />
+        <el-option label="info（默认）" value="info" />
+        <el-option label="warn" value="warn" />
+        <el-option label="error" value="error" />
+      </el-select>
+    </el-form-item>
 
-    <div class="form-actions">
-      <button type="submit" class="btn primary" :disabled="saving">
-        <Icon name="check" :size="14" />
-        {{ saving ? '保存中…' : submitText }}
-      </button>
-    </div>
-  </form>
+    <el-button type="primary" native-type="submit" :loading="saving" style="width: 100%; margin-top: 4px">
+      {{ saving ? '保存中…' : submitText }}
+    </el-button>
+  </el-form>
 </template>
 
 <style scoped>
-.cfg-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.span-2 {
-  grid-column: 1 / -1;
-}
-.hint {
+.field-hint {
+  margin-top: 4px;
   font-size: 12px;
-  color: var(--muted, #8b93a7);
   line-height: 1.5;
+  color: var(--nr-text-3);
 }
-.hint code {
+.field-hint code {
   background: rgba(127, 127, 127, 0.12);
   padding: 1px 5px;
   border-radius: 4px;
+}
+.el-form-item {
+  margin-bottom: 16px;
 }
 </style>

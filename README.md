@@ -10,7 +10,7 @@
 - **认证**：服务端启动密码（可选）+ HMAC 挑战应答；未设置密码则客户端免凭证，密码不落日志。
 - **可控访问**：服务支持 `public` / `allowlist` / `private` 三种访问级别。
 - **健壮性**：每流信用窗口、半关闭（DATA/FIN 有序）、空闲流回收、指数退避重连、断线重连后映射恢复、SIGHUP 热重载证书与连接密码。
-- **桌面端**：Vue 3 界面 + Wails v3 单进程应用，Go 直接驱动客户端核心，无 sidecar、无 IPC。紧凑窗口（默认 420×640）并支持系统托盘，关闭窗口时隐藏到托盘而不中断连接。
+- **桌面端**：Vue 3 界面 + Wails v3 单进程应用，Go 直接驱动客户端核心，无 sidecar、无 IPC。紧凑窗口（默认 460×720）并支持系统托盘，关闭窗口时隐藏到托盘而不中断连接。
 
 ## 目录
 
@@ -66,14 +66,14 @@ make package-desktop # 生成安装包（Linux: AppImage/deb/rpm）
 ```
 
 首次启动会进入配置引导页，填写服务器地址、设备名称与服务端密码（可选）后保存到
-`~/.config/netrelay/client.yaml`（可用 `NETRELAY_CONFIG` 覆盖）。窗口默认 420×640，点击关闭按钮会隐藏到系统托盘；托盘左键显示窗口，右键菜单可显示主窗口、重启连接或彻底退出。
+`~/.config/netrelay/client.yaml`（可用 `NETRELAY_CONFIG` 覆盖）。窗口默认 460×720，点击关闭按钮会隐藏到系统托盘；托盘左键显示窗口，右键菜单可显示主窗口、重启连接或彻底退出。
 
 ## CI / 发布
 
 GitHub Actions 位于 `.github/workflows/`：
 
 - `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建与 Linux 安装包检查；也可被发布流程复用。
-- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端发行包与 Linux（AppImage/deb/rpm）、Windows 桌面安装包，校验后创建或更新 GitHub Release。macOS 安装包默认跳过，可在仓库 Actions Variables 设置 `NETRELAY_BUILD_MACOS=true` 启用（未签名）。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端发行包、Linux（AppImage/deb/rpm）、Windows（x64 NSIS）与 macOS universal 桌面安装包，校验后创建或更新 GitHub Release。macOS 产物未签名/未公证，构建失败不阻塞发布。
 
 ```bash
 git tag v1.0.0

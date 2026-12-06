@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,5 +122,16 @@ mappings:
 	}
 	if cfg.Server.HeartbeatInterval.D().String() != "20s" {
 		t.Fatalf("heartbeat %v", cfg.Server.HeartbeatInterval.D())
+	}
+}
+
+// TestPublishJSONMatchesFrontend 锁定暴露给前端的字段名，避免 yaml 标签导致 JSON 变成大写。
+func TestPublishJSONMatchesFrontend(t *testing.T) {
+	b, err := json.Marshal(Publish{Name: "web", Target: "127.0.0.1:8080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"name":"web"`) || !strings.Contains(string(b), `"target":"127.0.0.1:8080"`) {
+		t.Fatalf("Publish JSON 字段名不符合前端约定: %s", b)
 	}
 }

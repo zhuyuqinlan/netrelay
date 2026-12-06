@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 用 Wails 构建桌面安装包并收集到 dist/，按统一命名重命名。
 #
-# 用法: package-desktop.sh <linux|windows|macos> <amd64|arm64> <version>
+# 用法: package-desktop.sh <linux|windows|macos> <amd64|arm64|universal> <version>
+# macOS 的 universal 会同时构建 Intel 与 Apple Silicon 并合成单一 dmg。
 # 前置条件：已安装 Wails v3 CLI、pnpm 依赖与平台构建依赖。
 set -euo pipefail
 
@@ -30,7 +31,17 @@ case "$platform" in
     src_dir="bin"
     ;;
   macos)
-    wails3 task darwin:package:dmg VERSION="$version"
+    case "$arch" in
+      universal)
+        # 一次构建 arm64 + amd64，再用 lipo 合成 universal App 与 dmg。
+        wails3 task darwin:package:universal VERSION="$version"
+        wails3 task darwin:create:dmg VERSION="$version"
+        ;;
+      amd64 | arm64)
+        wails3 task darwin:package:dmg VERSION="$version" ARCH="$arch"
+        ;;
+      *) die "macOS 架构必须是 universal、amd64 或 arm64，收到: $arch" ;;
+    esac
     src_dir="bin"
     ;;
   *) die "未知平台: $platform（可选 linux/windows/macos）" ;;

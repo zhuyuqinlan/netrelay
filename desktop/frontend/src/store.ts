@@ -181,7 +181,7 @@ export async function refreshAll(): Promise<void> {
     state.config = config
     state.configPath = config.config_path ?? state.configPath
     if (config.configured !== undefined) state.configured = config.configured
-    if (config.error) state.coreError = config.error
+    state.coreError = config.error || null
   } catch (err) {
     setError(err)
   } finally {

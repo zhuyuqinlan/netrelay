@@ -1,12 +1,15 @@
 // 与 Go 核心交互的数据类型（字段名即 Go 侧 JSON 名）
 
+/** 时间戳：Go 侧 unix 秒（number），mock/日志为 ISO 字符串 */
+export type Timestamp = string | number
+
 export interface ClientStatus {
   device_id: string
   device_name: string
   server_url: string
   online: boolean
   session_id?: string
-  connected_at?: string
+  connected_at?: Timestamp
   uptime_ms: number
   services: number
   published: number
@@ -22,7 +25,7 @@ export interface DeviceInfo {
   device_id: string
   device_name: string
   online: boolean
-  last_seen: string
+  last_seen: Timestamp
   published_services: number
   client_version?: string
 }
@@ -35,7 +38,7 @@ export interface ServiceInfo {
   protocol: string
   description?: string
   online: boolean
-  updated_at: string
+  updated_at: Timestamp
 }
 
 export interface MappingInfo {

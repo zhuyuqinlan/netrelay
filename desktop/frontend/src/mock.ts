@@ -31,6 +31,7 @@ export const mockBus = new MockBus()
 
 const SELF_ID = 'dev_q2g3octfbmytrpbli2q4cecyau'
 const bootTime = Date.now()
+const nowSec = () => Math.floor(Date.now() / 1000)
 
 let running = true
 let online = true
@@ -40,9 +41,9 @@ let streamsTotal = 17
 let reconnects = 0
 
 const devices: DeviceInfo[] = [
-  { device_id: SELF_ID, device_name: 'B-laptop', online: true, last_seen: new Date().toISOString(), published_services: 1, client_version: 'v0.3.0' },
-  { device_id: 'dev_bgreabmrhp5yjsi2mfqe3f2giy', device_name: 'A-laptop', online: true, last_seen: new Date().toISOString(), published_services: 1, client_version: 'v0.3.0' },
-  { device_id: 'dev_3f5kq7m2n4p6r5s2t4v6w7x2y4', device_name: 'C-phone', online: false, last_seen: new Date(Date.now() - 3600e3).toISOString(), published_services: 0, client_version: 'v0.2.4' },
+  { device_id: SELF_ID, device_name: 'B-laptop', online: true, last_seen: nowSec(), published_services: 1, client_version: 'v0.3.0' },
+  { device_id: 'dev_bgreabmrhp5yjsi2mfqe3f2giy', device_name: 'A-laptop', online: true, last_seen: nowSec(), published_services: 1, client_version: 'v0.3.0' },
+  { device_id: 'dev_3f5kq7m2n4p6r5s2t4v6w7x2y4', device_name: 'C-phone', online: false, last_seen: nowSec() - 3600, published_services: 0, client_version: 'v0.2.4' },
 ]
 
 const services: ServiceInfo[] = [
@@ -54,7 +55,7 @@ const services: ServiceInfo[] = [
     protocol: 'tcp',
     description: 'A 的本地 Web 服务',
     online: true,
-    updated_at: new Date(Date.now() - 7200e3).toISOString(),
+    updated_at: nowSec() - 7200,
   },
   {
     service_id: 'svc_a_api',
@@ -64,7 +65,7 @@ const services: ServiceInfo[] = [
     protocol: 'tcp',
     description: 'A 的内部 API',
     online: true,
-    updated_at: new Date(Date.now() - 3600e3).toISOString(),
+    updated_at: nowSec() - 3600,
   },
 ]
 
@@ -105,7 +106,7 @@ function status(): ClientStatus {
     server_url: config.server?.url ?? '',
     online,
     session_id: online ? 'sess_mock_01' : undefined,
-    connected_at: online ? new Date(bootTime).toISOString() : undefined,
+    connected_at: online ? Math.floor(bootTime / 1000) : undefined,
     uptime_ms: Date.now() - bootTime,
     services: services.length,
     published: config.publish?.length ?? 0,

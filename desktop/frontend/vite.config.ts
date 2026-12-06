@@ -7,6 +7,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // Element Plus 全量引入后单个 chunk 体积较大，桌面端内嵌无需拆包。
+    chunkSizeWarningLimit: 1400,
   },
   clearScreen: false,
   server: {

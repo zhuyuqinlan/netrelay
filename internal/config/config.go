@@ -169,19 +169,20 @@ type ClientServer struct {
 }
 
 // Publish 是客户端发布的本地服务。
+// json 标签用于通过 Wails 绑定暴露给前端（字段名与前端类型一致）。
 type Publish struct {
-	Name        string `yaml:"name"`
-	Target      string `yaml:"target"`
-	Description string `yaml:"description"`
+	Name        string `yaml:"name" json:"name"`
+	Target      string `yaml:"target" json:"target"`
+	Description string `yaml:"description" json:"description"`
 }
 
 // Mapping 是客户端本地端口映射。Device 是目标设备名称；留空表示映射本机发布的服务。
 type Mapping struct {
-	ID      string `yaml:"id"`
-	Listen  string `yaml:"listen"`
-	Device  string `yaml:"device"`
-	Service string `yaml:"service"`
-	Enabled *bool  `yaml:"enabled"`
+	ID      string `yaml:"id" json:"id"`
+	Listen  string `yaml:"listen" json:"listen"`
+	Device  string `yaml:"device" json:"device"`
+	Service string `yaml:"service" json:"service"`
+	Enabled *bool  `yaml:"enabled" json:"enabled,omitempty"`
 }
 
 // IsEnabled 返回映射是否启用，默认 true。

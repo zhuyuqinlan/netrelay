@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import Icon from '../components/Icon.vue'
+import { Delete, Download, Search, VideoPause, VideoPlay } from '@element-plus/icons-vue'
+import { ElMessageBox } from 'element-plus'
 import { clearLogStore, loadLogs, store } from '../store'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
 import type { LogEntry } from '../types'
 
 const level = ref('all')
@@ -13,7 +13,6 @@ const pausedCount = ref(0)
 const pausedBuffer = ref<LogEntry[]>([])
 const view = ref<HTMLElement | null>(null)
 const loaded = ref(false)
-
 
 // 用一份本地副本记录"已显示"的日志，暂停时停止同步
 const shown = ref<LogEntry[]>([])
@@ -76,13 +75,21 @@ function highlight(text: string): (string | { mark: string })[] {
   return parts
 }
 
-const confirmClear = ref(false)
-function clearLogs(): void {
+async function clearLogs(): Promise<void> {
+  try {
+    await ElMessageBox.confirm('这只影响界面显示，不会删除核心进程的日志文件。', '清空日志', {
+      type: 'warning',
+      confirmButtonText: '清空',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger',
+    })
+  } catch {
+    return
+  }
   clearLogStore()
   shown.value = []
   pausedBuffer.value = []
   pausedCount.value = 0
-  confirmClear.value = false
 }
 
 function exportLogs(): void {
@@ -98,7 +105,8 @@ function exportLogs(): void {
 
 function timeOnly(iso: string): string {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString('zh-CN', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0')
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleTimeString('zh-CN', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0')
 }
 
 // 初次加载历史日志
@@ -118,53 +126,50 @@ onUnmounted(() => window.clearInterval(poll))
 </script>
 
 <template>
-  <section class="page" aria-labelledby="log-title">
+  <section class="page logs-page">
     <div class="page-head">
       <div>
-        <h1 id="log-title">日志</h1>
+        <h1>日志</h1>
         <p class="sub">核心进程的历史日志与实时输出</p>
-      </div>
-      <div class="toolbar">
-        <button type="button" class="btn" :disabled="filtered.length === 0" @click="exportLogs">
-          <Icon name="download" /> 导出 .log
-        </button>
-        <button type="button" class="btn" :disabled="shown.length === 0" @click="confirmClear = true">
-          <Icon name="trash" /> 清空
-        </button>
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-head log-toolbar">
-        <label class="field" style="flex-direction: row; align-items: center; gap: 6px">
-          <span style="font-size: 13px; color: var(--text-2)">级别</span>
-          <select v-model="level" aria-label="日志级别">
-            <option value="all">全部</option>
-            <option value="debug">debug</option>
-            <option value="info">info</option>
-            <option value="warn">warn</option>
-            <option value="error">error</option>
-            <option value="stderr">stderr</option>
-          </select>
-        </label>
-        <div class="search" style="flex: 1; min-width: 160px; max-width: 360px">
-          <Icon name="search" />
-          <input v-model="query" type="text" placeholder="搜索日志内容" aria-label="搜索日志" />
-        </div>
-        <button type="button" class="btn sm" :class="{ primary: paused }" :aria-pressed="paused" :title="paused ? '继续' : '暂停滚动'" @click="paused ? resume() : pause()">
-          <Icon :name="paused ? 'play' : 'pause'" />
-          {{ paused ? `继续${pausedCount ? ` (${pausedCount})` : ''}` : '暂停' }}
-        </button>
-      </div>
+    <div class="logs-toolbar">
+      <el-select v-model="level" size="small" style="width: 92px" aria-label="日志级别">
+        <el-option label="全部" value="all" />
+        <el-option label="debug" value="debug" />
+        <el-option label="info" value="info" />
+        <el-option label="warn" value="warn" />
+        <el-option label="error" value="error" />
+        <el-option label="stderr" value="stderr" />
+      </el-select>
+      <el-input v-model="query" class="search" size="small" :prefix-icon="Search" clearable placeholder="搜索日志内容" />
+      <el-tooltip :content="paused ? '继续滚动' : '暂停滚动'" placement="top">
+        <el-button
+          :icon="paused ? VideoPlay : VideoPause"
+          circle
+          size="small"
+          :type="paused ? 'primary' : undefined"
+          :aria-label="paused ? '继续滚动' : '暂停滚动'"
+          @click="paused ? resume() : pause()"
+        />
+      </el-tooltip>
+      <el-tooltip content="导出 .log" placement="top">
+        <el-button :icon="Download" circle size="small" :disabled="filtered.length === 0" aria-label="导出日志" @click="exportLogs" />
+      </el-tooltip>
+      <el-tooltip content="清空日志" placement="top">
+        <el-button :icon="Delete" circle size="small" :disabled="shown.length === 0" aria-label="清空日志" @click="clearLogs" />
+      </el-tooltip>
+    </div>
 
+    <el-card class="log-card" shadow="never">
       <div ref="view" class="log-view" role="log" aria-live="polite" aria-label="日志列表" tabindex="0">
-        <div v-if="!loaded" style="padding: 16px" aria-busy="true">
-          <div v-for="i in 6" :key="i" class="skeleton" style="margin-bottom: 10px; height: 12px" />
-        </div>
-        <div v-else-if="filtered.length === 0" class="empty">
-          <Icon name="inbox" :size="28" />
-          <div>{{ shown.length === 0 ? '暂无日志' : '没有匹配的日志' }}</div>
-        </div>
+        <el-skeleton v-if="!loaded" :rows="6" animated style="padding: 12px" />
+        <el-empty
+          v-else-if="filtered.length === 0"
+          :description="shown.length === 0 ? '暂无日志' : '没有匹配的日志'"
+          :image-size="56"
+        />
         <div v-else class="log-rows">
           <div v-for="(l, i) in filtered" :key="i" class="log-row">
             <span class="t">{{ timeOnly(l.time) }}</span>
@@ -179,18 +184,8 @@ onUnmounted(() => window.clearInterval(poll))
         </div>
       </div>
       <div class="log-count">
-        显示 {{ filtered.length }} 条 / 共 {{ shown.length }} 条{{ paused ? ' · 已暂停' : '' }}
+        显示 {{ filtered.length }} 条 / 共 {{ shown.length }} 条{{ paused ? ` · 已暂停${pausedCount ? ` (${pausedCount} 条新日志)` : ''}` : '' }}
       </div>
-    </div>
-
-    <ConfirmDialog
-      :open="confirmClear"
-      title="清空日志"
-      message="确定清空当前日志视图？这只影响界面显示，不会删除核心进程的日志文件。"
-      confirm-text="清空"
-      danger
-      @confirm="clearLogs"
-      @cancel="confirmClear = false"
-    />
+    </el-card>
   </section>
 </template>
