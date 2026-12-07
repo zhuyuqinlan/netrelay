@@ -68,10 +68,8 @@ export interface CoreConfig {
     url?: string
     connect_timeout?: string
     tls?: { ca_file?: string; server_name?: string; insecure_skip_verify?: boolean }
-    heartbeat_interval?: string
     reconnect?: { min_delay?: string; max_delay?: string; jitter?: number }
   }
-  ipc?: { mode?: string }
   publish?: PublishEntry[]
   mappings?: MappingInfo[]
   log?: { level?: string; format?: string }

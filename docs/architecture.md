@@ -415,7 +415,7 @@ Server: session close
 协议/连接/日志开销 = 数十 MiB
 ```
 
-实际远低于上界；仍建议服务端 ≥2 GiB 内存，并通过 `max_streams_global`、`max_devices` 控制。若部署在 512 MiB VPS，降低 `stream_window_bytes=131072`、`max_streams_global=512`。
+实际远低于上界；仍建议服务端 ≥2 GiB 内存，并通过 `max_streams_global`、`max_streams_per_device`、`max_devices` 控制。若部署在 512 MiB VPS，可降低 `max_streams_per_device=32`、`max_streams_global=512`。
 
 帧开销：
 
@@ -582,96 +582,126 @@ Internet → :32920 (Nginx/Caddy TLS) → 127.0.0.1:32920 (Go WS)
 
 ```yaml
 server:
+  # 唯一对外 TCP 监听地址
   listen: "0.0.0.0:32920"
+  # WebSocket 路径
   path: "/znet"
+  # 共享连接密码；留空 = 开放模式，也可用 ${ENV_NAME} 占位
+  password: "${NETRELAY_PASSWORD}"
 
   tls:
     # cert_file/key_file 都为空 = 明文 WS（仅反向代理后端或可信网络）；都设置 = 直接 TLS。
     # 相对路径相对于本配置文件所在目录解析。
     cert_file: /etc/netrelay/fullchain.pem
     key_file: /etc/netrelay/privkey.pem
+    # 最低 TLS 版本，默认 1.2
     min_version: "1.2"
 
-  # 反向代理模式（明文 WS 监听 127.0.0.1，由代理终止 TLS）
-  behind_proxy:
-    trusted_cidrs: ["127.0.0.1/32"]
-    require_forwarded_proto: true
-
-  handshake_timeout: 10s
+  # 握手认证阶段最长等待时间
   auth_timeout: 10s
+  # 同名设备重连时是否顶掉旧会话
   allow_takeover: true
 
   heartbeat:
+    # 服务端下发心跳的间隔
     interval: 20s
+    # 超过该时长未收到心跳即判定会话失效
     timeout: 90s
 
   limits:
+    # 在线设备总数上限
     max_devices: 64
+    # 同一来源 IP 的并发连接数上限
     max_conns_per_ip: 8
+    # 每设备逻辑流数量上限
     max_streams_per_device: 64
+    # 全局逻辑流数量上限
     max_streams_global: 1024
-    max_frame_bytes: 32768
-    max_control_bytes: 65536
-    stream_window_bytes: 262144
-    window_update_threshold_bytes: 65536
-    session_write_queue_bytes: 4194304
+    # 每设备可发布的服务数量上限
     max_services_per_device: 32
+    # 单会话写队列上限（字节）
+    session_write_queue_bytes: 4194304
+    # 逻辑流空闲回收时间
     idle_stream_timeout: 300s
-    open_timeout: 10s
 
   auth:
-    challenge_ttl: 30s
+    # 同一 IP 认证失败封禁阈值
     max_failures_per_ip: 5
+    # 封禁时长
     ban_duration: 60s
 
   admin:
+    # 只读管理接口开关（Unix Socket 上的 /healthz、/stats）
     enabled: true
+    # 管理接口 Socket 路径
     unix_socket: /run/netrelay/admin.sock
 
   log:
+    # 日志级别：debug | info | warn | error
     level: info
-    format: text              # text | json
-    audit_file: ""
-
-  password: "${NETRELAY_PASSWORD}"   # 可选；留空 = 开放模式
+    # 日志格式：text | json
+    format: text
 ```
 
 服务端没有 `devices` 段：设备身份在每次握手时由服务端生成，进程重启后全部清空。
+帧大小、信用窗口等协议常量固定为 `protocol.DefaultLimits()`，不开放 YAML 配置。
 
 ### 13.2 客户端
 
 ```yaml
 device:
+  # 设备名称，用于其他客户端引用
   name: "B-laptop"
 
 server:
+  # 服务端地址；可简写为 host:port
   url: "wss://relay.example.com:32920/znet"
-  password: "${NETRELAY_PASSWORD}"   # 可选；与服务端一致
+  # 与服务端一致；留空 = 开放模式
+  password: "${NETRELAY_PASSWORD}"
+  # 连接（含 WS 握手）超时
   connect_timeout: 10s
+
   tls:
-    ca_file: ""                    # 空 = 系统根证书；支持相对路径（相对本配置文件目录）
-    server_name: ""                # 空 = 从 URL 取
+    # 空 = 系统根证书；支持相对本配置文件目录的路径
+    ca_file: ""
+    # 空 = 从 URL 取
+    server_name: ""
+    # 仅自签名调试使用
     insecure_skip_verify: false
-  heartbeat_interval: 20s
+
   reconnect:
+    # 首次重连等待时间
     min_delay: 1s
+    # 指数退避最大等待时间
     max_delay: 60s
+    # 退避抖动比例
     jitter: 0.2
 
 publish:
+  # 服务名，供 mappings.service 引用
   - name: "echo"
+    # 本机实际目标地址
     target: "127.0.0.1:9090"
+    # 服务描述
     description: "B 的本地 echo 服务"
 
 mappings:
+  # 映射 ID，本机唯一
   - id: "map-home-web"
+    # 本机监听地址
     listen: "127.0.0.1:18080"
-    device: "A-laptop"   # 目标设备名称
+    # 目标设备名称；留空 = 本机发布的服务
+    device: "A-laptop"
+    # 目标服务名
     service: "web"
+    # 是否启用，缺省 true
     enabled: true
 
 log:
+  # 日志级别：debug | info | warn | error
   level: "info"
+  # 日志格式：text | json
+  format: "text"
 ```
 
 约定：

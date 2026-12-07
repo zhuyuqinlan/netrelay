@@ -73,7 +73,7 @@
 
 #### 2.2 服务端
 
-- `wsserver`：TLS/明文（behind_proxy）、`/znet`、Upgrade、超时、连接限制。
+- `wsserver`：TLS/明文切换、`/znet`、Upgrade、超时、连接限制。
 - `session`：读循环、写循环、控制请求表、心跳、心跳超时。
 - `auth`：REGISTER/CHALLENGE/AUTH/AUTH_OK、HMAC、nonce、失败限流。
 - `registry`：设备、服务、ACL、快照。

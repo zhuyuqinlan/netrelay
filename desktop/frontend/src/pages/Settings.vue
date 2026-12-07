@@ -125,7 +125,6 @@ async function confirmQuit(): Promise<void> {
         </el-descriptions-item>
         <el-descriptions-item label="服务端密码">{{ cfg.device?.password ? '已设置' : '未设置' }}</el-descriptions-item>
         <el-descriptions-item label="连接超时">{{ cfg.server?.connect_timeout || '—' }}</el-descriptions-item>
-        <el-descriptions-item label="心跳间隔">{{ cfg.server?.heartbeat_interval || '—' }}</el-descriptions-item>
         <el-descriptions-item label="日志级别">{{ cfg.log?.level || '—' }}</el-descriptions-item>
       </el-descriptions>
     </el-card>

@@ -1,36 +1,55 @@
 # NetRelay 客户端示例配置（B 角色：既发布自己的服务，也映射 A 的服务）。
-# 未知字段会导致启动失败；环境变量占位符会在解析前展开。
-# 设备 ID 由服务端分配，客户端只需配置设备名称；设备名用于被其他客户端引用。
-# 服务端密码可选：对应服务端配置文件的 `server.password`。
-# ca_file 的相对路径相对于本文件所在目录解析。
-
+# 未知字段会导致启动失败；未列出的字段使用内置默认值。
 device:
+  # 设备名称，其他客户端用它在 mappings.device 中引用本机
   name: "B-laptop"
 
 server:
-  # 服务端直接终止 TLS 时用 wss://；前置反向代理终止 TLS 时也可用 wss:// 指向代理。
+  # 服务端地址；可简写为 host:port，自动补 wss:// 与 /znet
   url: "wss://relay.example.com:32920/znet"
-  # 服务端设置了 shared password 时填写相同值，否则留空。
+  # 与服务端 password 保持一致；留空表示免凭证
   password: ""
+  # 建立连接（含 WS 握手）的超时时间
   connect_timeout: 10s
+
   tls:
-    ca_file: ""                    # 空 = 系统根证书；可写相对路径
-    server_name: ""                # 空 = 从 URL 取
+    # 自定义 CA 证书；留空使用系统根证书，相对路径基于本文件目录
+    ca_file: ""
+    # 校验用的服务端名称；留空则从 URL 的主机名取
+    server_name: ""
+    # 跳过证书校验，仅用于自签名调试，生产环境勿开
     insecure_skip_verify: false
-  heartbeat_interval: 20s
+
   reconnect:
+    # 断线后首次重连的等待时间
     min_delay: 1s
+    # 指数退避的最大等待时间
     max_delay: 60s
+    # 退避抖动比例，避免多客户端同时重连
     jitter: 0.2
 
 publish:
+  # 服务名，其他设备的 mappings.service 靠它引用
   - name: "echo"
+    # 本机实际监听的目标地址
     target: "127.0.0.1:9090"
+    # 服务描述，仅用于展示
     description: "B 的本地 echo 服务"
 
 mappings:
-  # device 填目标设备的名称；留空表示映射本机发布的服务。
+  # 映射 ID，本机内必须唯一
   - id: "map-home-web"
+    # 本机监听地址，访问它即转发到目标服务
     listen: "127.0.0.1:18080"
+    # 目标设备名称；留空表示映射本机发布的服务
     device: "A-laptop"
+    # 目标设备上发布的服务名
     service: "web"
+    # 是否启用该映射，缺省为 true
+    enabled: true
+
+log:
+  # 日志级别：debug | info | warn | error
+  level: info
+  # 日志格式：text | json
+  format: text

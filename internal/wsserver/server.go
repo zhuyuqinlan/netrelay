@@ -303,7 +303,6 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	limits.HeartbeatIntervalMS = int(s.cfg.Server.Heartbeat.Interval.D() / time.Millisecond)
 	res, err := handshake.Server(r.Context(), wc, handshake.ServerConfig{
 		AuthTimeout:       s.cfg.Server.AuthTimeout.D(),
-		ChallengeTTL:      s.cfg.Server.Auth.ChallengeTTL.D(),
 		HeartbeatInterval: s.cfg.Server.Heartbeat.Interval.D(),
 		Limits:            limits,
 		Password:          s.authPassword(),

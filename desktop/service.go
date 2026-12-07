@@ -537,9 +537,8 @@ func (s *Service) configSnapshot() map[string]any {
 		"password": password,
 	}
 	snap["server"] = map[string]any{
-		"url":                cfg.Server.URL,
-		"connect_timeout":    cfg.Server.ConnectTimeout.D().String(),
-		"heartbeat_interval": cfg.Server.HeartbeatInterval.D().String(),
+		"url":             cfg.Server.URL,
+		"connect_timeout": cfg.Server.ConnectTimeout.D().String(),
 		"tls": map[string]any{
 			"ca_file":              cfg.Server.TLS.CAFile,
 			"server_name":          cfg.Server.TLS.ServerName,

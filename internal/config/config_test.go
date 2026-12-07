@@ -120,9 +120,6 @@ mappings:
 	if !cfg.Mappings[0].IsEnabled() {
 		t.Fatal("mapping should default enabled")
 	}
-	if cfg.Server.HeartbeatInterval.D().String() != "20s" {
-		t.Fatalf("heartbeat %v", cfg.Server.HeartbeatInterval.D())
-	}
 }
 
 func TestNormalizeServerURL(t *testing.T) {

@@ -54,12 +54,6 @@ type TLSConfig struct {
 	MinVersion string `yaml:"min_version"`
 }
 
-// BehindProxy 配置反向代理场景。
-type BehindProxy struct {
-	TrustedCIDRs          []string `yaml:"trusted_cidrs"`
-	RequireForwardedProto bool     `yaml:"require_forwarded_proto"`
-}
-
 // HeartbeatConfig 是心跳参数。
 type HeartbeatConfig struct {
 	Interval Duration `yaml:"interval"`
@@ -67,40 +61,40 @@ type HeartbeatConfig struct {
 }
 
 // LimitsConfig 是会话与资源限制。
+// 帧大小、信用窗口等协议常量固定使用 protocol.DefaultLimits()，不开放配置。
 type LimitsConfig struct {
 	MaxDevices             int      `yaml:"max_devices"`
 	MaxConnsPerIP          int      `yaml:"max_conns_per_ip"`
 	MaxStreamsPerDevice    int      `yaml:"max_streams_per_device"`
 	MaxStreamsGlobal       int      `yaml:"max_streams_global"`
-	MaxFrameBytes          int      `yaml:"max_frame_bytes"`
-	MaxControlBytes        int      `yaml:"max_control_bytes"`
-	StreamWindowBytes      int      `yaml:"stream_window_bytes"`
-	WindowUpdateThreshold  int      `yaml:"window_update_threshold_bytes"`
 	SessionWriteQueueBytes int      `yaml:"session_write_queue_bytes"`
 	MaxServicesPerDevice   int      `yaml:"max_services_per_device"`
 	IdleStreamTimeout      Duration `yaml:"idle_stream_timeout"`
-	OpenTimeout            Duration `yaml:"open_timeout"`
 }
 
-// ToProtocol 转换为协议下发格式。
+// ToProtocol 转换为协议下发格式；未配置的字段沿用协议默认值。
 func (l LimitsConfig) ToProtocol() protocol.Limits {
-	return protocol.Limits{
-		MaxFrameBytes:          l.MaxFrameBytes,
-		MaxControlBytes:        l.MaxControlBytes,
-		StreamWindowBytes:      l.StreamWindowBytes,
-		WindowUpdateThreshold:  l.WindowUpdateThreshold,
-		MaxStreams:             l.MaxStreamsPerDevice,
-		MaxStreamsGlobal:       l.MaxStreamsGlobal,
-		IdleStreamTimeoutMS:    int(l.IdleStreamTimeout.D() / time.Millisecond),
-		OpenTimeoutMS:          int(l.OpenTimeout.D() / time.Millisecond),
-		MaxServices:            l.MaxServicesPerDevice,
-		SessionWriteQueueBytes: l.SessionWriteQueueBytes,
+	p := protocol.DefaultLimits()
+	if l.MaxStreamsPerDevice > 0 {
+		p.MaxStreams = l.MaxStreamsPerDevice
 	}
+	if l.MaxStreamsGlobal > 0 {
+		p.MaxStreamsGlobal = l.MaxStreamsGlobal
+	}
+	if l.IdleStreamTimeout.D() > 0 {
+		p.IdleStreamTimeoutMS = int(l.IdleStreamTimeout.D() / time.Millisecond)
+	}
+	if l.MaxServicesPerDevice > 0 {
+		p.MaxServices = l.MaxServicesPerDevice
+	}
+	if l.SessionWriteQueueBytes > 0 {
+		p.SessionWriteQueueBytes = l.SessionWriteQueueBytes
+	}
+	return p
 }
 
 // AuthConfig 是认证与限流参数。
 type AuthConfig struct {
-	ChallengeTTL     Duration `yaml:"challenge_ttl"`
 	MaxFailuresPerIP int      `yaml:"max_failures_per_ip"`
 	BanDuration      Duration `yaml:"ban_duration"`
 }
@@ -113,9 +107,8 @@ type AdminConfig struct {
 
 // LogConfig 是日志参数。
 type LogConfig struct {
-	Level     string `yaml:"level"`
-	Format    string `yaml:"format"`
-	AuditFile string `yaml:"audit_file"`
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
 }
 
 // ServerSection 是服务端主配置段。
@@ -123,17 +116,15 @@ type ServerSection struct {
 	Listen string `yaml:"listen"`
 	Path   string `yaml:"path"`
 	// Password 是共享连接密码；为空表示不校验凭证（开放模式）。
-	Password         string          `yaml:"password"`
-	TLS              TLSConfig       `yaml:"tls"`
-	BehindProxy      BehindProxy     `yaml:"behind_proxy"`
-	HandshakeTimeout Duration        `yaml:"handshake_timeout"`
-	AuthTimeout      Duration        `yaml:"auth_timeout"`
-	AllowTakeover    bool            `yaml:"allow_takeover"`
-	Heartbeat        HeartbeatConfig `yaml:"heartbeat"`
-	Limits           LimitsConfig    `yaml:"limits"`
-	Auth             AuthConfig      `yaml:"auth"`
-	Admin            AdminConfig     `yaml:"admin"`
-	Log              LogConfig       `yaml:"log"`
+	Password      string          `yaml:"password"`
+	TLS           TLSConfig       `yaml:"tls"`
+	AuthTimeout   Duration        `yaml:"auth_timeout"`
+	AllowTakeover bool            `yaml:"allow_takeover"`
+	Heartbeat     HeartbeatConfig `yaml:"heartbeat"`
+	Limits        LimitsConfig    `yaml:"limits"`
+	Auth          AuthConfig      `yaml:"auth"`
+	Admin         AdminConfig     `yaml:"admin"`
+	Log           LogConfig       `yaml:"log"`
 }
 
 // Server 是服务端完整配置。
@@ -165,12 +156,11 @@ type Reconnect struct {
 
 // ClientServer 是服务器连接参数。
 type ClientServer struct {
-	URL               string    `yaml:"url"`
-	Password          string    `yaml:"password"`
-	ConnectTimeout    Duration  `yaml:"connect_timeout"`
-	TLS               ClientTLS `yaml:"tls"`
-	HeartbeatInterval Duration  `yaml:"heartbeat_interval"`
-	Reconnect         Reconnect `yaml:"reconnect"`
+	URL            string    `yaml:"url"`
+	Password       string    `yaml:"password"`
+	ConnectTimeout Duration  `yaml:"connect_timeout"`
+	TLS            ClientTLS `yaml:"tls"`
+	Reconnect      Reconnect `yaml:"reconnect"`
 }
 
 // Publish 是客户端发布的本地服务。
@@ -261,12 +251,11 @@ func DefaultServer() *Server {
 	limits := protocol.DefaultLimits()
 	return &Server{
 		Server: ServerSection{
-			Listen:           "0.0.0.0:" + DefaultServerPort,
-			Path:             "/znet",
-			TLS:              TLSConfig{MinVersion: "1.2"},
-			HandshakeTimeout: Duration(10 * time.Second),
-			AuthTimeout:      Duration(10 * time.Second),
-			AllowTakeover:    true,
+			Listen:        "0.0.0.0:" + DefaultServerPort,
+			Path:          "/znet",
+			TLS:           TLSConfig{MinVersion: "1.2"},
+			AuthTimeout:   Duration(10 * time.Second),
+			AllowTakeover: true,
 			Heartbeat: HeartbeatConfig{
 				Interval: Duration(20 * time.Second),
 				Timeout:  Duration(90 * time.Second),
@@ -276,17 +265,11 @@ func DefaultServer() *Server {
 				MaxConnsPerIP:          8,
 				MaxStreamsPerDevice:    limits.MaxStreams,
 				MaxStreamsGlobal:       limits.MaxStreamsGlobal,
-				MaxFrameBytes:          limits.MaxFrameBytes,
-				MaxControlBytes:        limits.MaxControlBytes,
-				StreamWindowBytes:      limits.StreamWindowBytes,
-				WindowUpdateThreshold:  limits.WindowUpdateThreshold,
 				SessionWriteQueueBytes: limits.SessionWriteQueueBytes,
 				MaxServicesPerDevice:   limits.MaxServices,
 				IdleStreamTimeout:      Duration(time.Duration(limits.IdleStreamTimeoutMS) * time.Millisecond),
-				OpenTimeout:            Duration(time.Duration(limits.OpenTimeoutMS) * time.Millisecond),
 			},
 			Auth: AuthConfig{
-				ChallengeTTL:     Duration(30 * time.Second),
 				MaxFailuresPerIP: 5,
 				BanDuration:      Duration(60 * time.Second),
 			},
@@ -340,12 +323,6 @@ func (c *Server) Validate() error {
 	}
 	if c.Server.Heartbeat.Interval.D() <= 0 || c.Server.Heartbeat.Timeout.D() <= c.Server.Heartbeat.Interval.D() {
 		return errors.New("config: heartbeat.timeout must be greater than heartbeat.interval")
-	}
-	if c.Server.Limits.StreamWindowBytes <= 0 || c.Server.Limits.MaxFrameBytes <= 0 || c.Server.Limits.MaxFrameBytes > c.Server.Limits.StreamWindowBytes {
-		return errors.New("config: invalid stream window or frame size")
-	}
-	if c.Server.Limits.WindowUpdateThreshold <= 0 || c.Server.Limits.WindowUpdateThreshold > c.Server.Limits.StreamWindowBytes {
-		return errors.New("config: window_update_threshold_bytes must be within (0, stream_window_bytes]")
 	}
 	return nil
 }
@@ -401,8 +378,7 @@ func DefaultDeviceName() string {
 func DefaultClient() *Client {
 	return &Client{
 		Server: ClientServer{
-			ConnectTimeout:    Duration(10 * time.Second),
-			HeartbeatInterval: Duration(20 * time.Second),
+			ConnectTimeout: Duration(10 * time.Second),
 			Reconnect: Reconnect{
 				MinDelay: Duration(time.Second),
 				MaxDelay: Duration(60 * time.Second),
@@ -488,9 +464,6 @@ func (c *Client) Validate() error {
 	}
 	if c.Server.ConnectTimeout.D() <= 0 {
 		c.Server.ConnectTimeout = Duration(10 * time.Second)
-	}
-	if c.Server.HeartbeatInterval.D() <= 0 {
-		c.Server.HeartbeatInterval = Duration(20 * time.Second)
 	}
 	if c.Server.Reconnect.MinDelay.D() <= 0 {
 		c.Server.Reconnect.MinDelay = Duration(time.Second)

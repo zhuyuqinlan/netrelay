@@ -37,8 +37,6 @@ func serverConfig() *config.Server {
 	cfg.Server.Listen = "127.0.0.1:0"
 	cfg.Server.Heartbeat.Interval = config.Duration(200 * time.Millisecond)
 	cfg.Server.Heartbeat.Timeout = config.Duration(2 * time.Second)
-	cfg.Server.Limits.StreamWindowBytes = 256 * 1024
-	cfg.Server.Limits.WindowUpdateThreshold = 64 * 1024
 	return cfg
 }
 
@@ -47,7 +45,6 @@ func clientConfig(dev config.ClientDevice, url string) *config.Client {
 	cfg.Device = dev
 	cfg.Server.URL = url
 	cfg.Server.ConnectTimeout = config.Duration(3 * time.Second)
-	cfg.Server.HeartbeatInterval = config.Duration(200 * time.Millisecond)
 	cfg.Server.Reconnect.MinDelay = config.Duration(50 * time.Millisecond)
 	cfg.Server.Reconnect.MaxDelay = config.Duration(500 * time.Millisecond)
 	return cfg

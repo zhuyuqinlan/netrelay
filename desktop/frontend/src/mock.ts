@@ -76,10 +76,8 @@ const config: CoreConfig = {
     url: 'wss://relay.example.com:32920/znet',
     connect_timeout: '10s',
     tls: { ca_file: '', server_name: '', insecure_skip_verify: false },
-    heartbeat_interval: '20s',
     reconnect: { min_delay: '1s', max_delay: '60s', jitter: 0.2 },
   },
-  ipc: { mode: 'stdio' },
   publish: [
     { name: 'echo', target: '127.0.0.1:9090', description: 'B 的本地 echo 服务' },
   ],

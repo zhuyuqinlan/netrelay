@@ -256,7 +256,7 @@ func (c *Core) connectAndServe(ctx context.Context) error {
 	}
 	limits := res.Limits
 	if limits.HeartbeatIntervalMS <= 0 {
-		limits.HeartbeatIntervalMS = int(c.cfg.Server.HeartbeatInterval.D() / time.Millisecond)
+		limits.HeartbeatIntervalMS = protocol.DefaultLimits().HeartbeatIntervalMS
 	}
 	sess := session.New(wc, session.Config{
 		Side:      session.ClientSide,
