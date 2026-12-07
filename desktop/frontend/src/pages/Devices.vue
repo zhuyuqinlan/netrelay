@@ -5,12 +5,10 @@ import { store } from '../store'
 import { formatRelative, formatTime } from '../format'
 
 const query = ref('')
-const onlineOnly = ref(false)
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
   return store.devices.filter((d) => {
-    if (onlineOnly.value && !d.online) return false
     if (!q) return true
     return d.device_name.toLowerCase().includes(q) || d.device_id.toLowerCase().includes(q)
   })
@@ -29,17 +27,13 @@ const loading = computed(() => store.loading && store.devices.length === 0)
 
     <div class="toolbar">
       <el-input v-model="query" class="search" :prefix-icon="Search" clearable placeholder="搜索名称或设备 ID" size="default" />
-      <label class="toolbar-label">
-        <el-switch v-model="onlineOnly" size="small" />
-        仅在线
-      </label>
     </div>
 
     <el-card shadow="never">
       <el-skeleton v-if="loading" :rows="4" animated />
       <el-empty
         v-else-if="filtered.length === 0"
-        :description="query || onlineOnly ? '没有匹配的设备' : '尚未发现任何设备'"
+        :description="query ? '没有匹配的设备' : '尚未发现任何设备'"
         :image-size="64"
       />
       <div v-else class="rows" style="margin: -14px">
