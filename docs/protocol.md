@@ -614,28 +614,13 @@ recv OPEN_STREAM → DIALING
 
 ### 6.1 心跳
 
-- 客户端每 `20s` 发送 `HEARTBEAT`，携带单调递增 `seq`。
-- 服务端立即回 `HEARTBEAT_ACK`，携带相同 `seq` 和服务端时间。
+- 客户端每 `20s` 发送 `HEARTBEAT`，服务端立即回 `HEARTBEAT_ACK`。
+- 两者都是 `stream_id=0`、payload 为空的控制帧，单条仅 `12` 字节帧头，不携带 `seq`、时间戳等字段。
 - 客户端连续 3 个心跳周期未收到 ACK → 判定连接失效，主动关闭并重连。
 - 服务端读超时 `90s`（3 × 20s + 30s 宽限）；任何合法帧都会续期。
-- 服务端可以额外发送 WebSocket Ping（30s）；Pong 由 gorilla 自动处理。应用层心跳是权威在线判定。
+- 超时判定使用本端计时器，不依赖心跳内容。
 
-负载（两者都是 `stream_id=0` 的控制帧，JSON）：
-
-`HEARTBEAT`：
-
-```json
-{ "seq": 42, "ts": 1765000042 }
-```
-
-`HEARTBEAT_ACK`：
-
-```json
-{ "seq": 42, "server_time": 1765000043, "last_seen_ms": 1200 }
-```
-
-- `seq` 从 0 开始，单调递增；服务端只回显，不要求严格连续。
-- `last_seen_ms` 是服务端记录的本会话最近一次合法帧的间隔，用于客户端诊断；未知字段忽略。
+> 若需要更低开销，可改用 WebSocket Ping/Pong（约 2–6 字节），但 Pong 由底层库处理，且部分代理会拦截，故当前保留应用层空帧心跳作为权威在线判定。
 
 ### 6.2 超时表
 

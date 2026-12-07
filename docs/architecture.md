@@ -509,7 +509,7 @@ Server: session close
 - `streams_open/total`
 - `bytes_up/down`（按设备、按服务）
 - `auth_failures`、`rate_limited`、`stream_rejects`
-- 每会话 RTT（心跳）、最后在线时间
+- 每会话最后读写时间（心跳）、最后在线时间
 
 客户端：
 

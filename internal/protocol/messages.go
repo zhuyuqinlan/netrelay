@@ -139,18 +139,8 @@ type Goodbye struct {
 	Message      string `json:"message,omitempty"`
 }
 
-// Heartbeat 是应用层心跳。
-type Heartbeat struct {
-	Seq uint64 `json:"seq"`
-	TS  int64  `json:"ts"`
-}
-
-// HeartbeatAck 是心跳回应。
-type HeartbeatAck struct {
-	Seq        uint64 `json:"seq"`
-	ServerTime int64  `json:"server_time"`
-	LastSeenMS int64  `json:"last_seen_ms"`
-}
+// 心跳帧（TypeHeartbeat / TypeHeartbeatAck）均为空负载控制帧：仅靠 12 字节帧头区分类型，
+// 不携带 seq/时间戳等字段。连通性由定时器与最近读/ACK 时间判定。
 
 // DeviceInfo 是设备列表中的一项。
 type DeviceInfo struct {

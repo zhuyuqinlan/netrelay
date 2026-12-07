@@ -198,6 +198,11 @@ func (s *Session) SendControl(t protocol.Type, v any) error {
 	return s.enqueue(f)
 }
 
+// SendEmptyControl 发送无负载控制帧（如心跳），仅占 12 字节帧头。
+func (s *Session) SendEmptyControl(t protocol.Type) error {
+	return s.enqueue(protocol.Frame{Type: t})
+}
+
 // OpenStream 发起一条逻辑流并等待接受。
 func (s *Session) OpenStream(ctx context.Context, payload protocol.OpenStream) (*Stream, error) {
 	id, ok := s.allocStreamID()
@@ -457,14 +462,7 @@ func (s *Session) handleControl(f protocol.Frame) bool {
 	switch f.Type {
 	case protocol.TypeHeartbeat:
 		if s.cfg.Side == ServerSide {
-			var hb protocol.Heartbeat
-			if err := protocol.DecodeControl(f, &hb); err == nil {
-				_ = s.SendControl(protocol.TypeHeartbeatAck, protocol.HeartbeatAck{
-					Seq:        hb.Seq,
-					ServerTime: time.Now().Unix(),
-					LastSeenMS: time.Since(time.Unix(0, s.lastRead.Load())).Milliseconds(),
-				})
-			}
+			_ = s.SendEmptyControl(protocol.TypeHeartbeatAck)
 		}
 		return false
 	case protocol.TypeHeartbeatAck:
@@ -559,7 +557,6 @@ func (s *Session) heartbeatLoop() {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	var seq uint64
 	for {
 		select {
 		case <-ticker.C:
@@ -584,8 +581,7 @@ func (s *Session) heartbeatLoop() {
 			s.fail(fmt.Errorf("session: heartbeat ack timeout (%s)", now.Sub(lastAck)))
 			return
 		}
-		seq++
-		_ = s.SendControl(protocol.TypeHeartbeat, protocol.Heartbeat{Seq: seq, TS: now.Unix()})
+		_ = s.SendEmptyControl(protocol.TypeHeartbeat)
 	}
 }
 
