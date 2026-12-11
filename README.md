@@ -74,25 +74,19 @@ sudo rpm -i  netrelay-client-cli-<version>-linux-amd64.rpm
 
 deb 可用随包提供的脚本校验 `_gpgorigin` 签名：`./netrelay-verify-deb-signature.sh netrelay-server-<version>-linux-amd64.deb`；rpm 用 `rpm --checksig <file.rpm>`。
 
-服务端包会创建 `netrelay` 系统用户并 `systemctl enable netrelay-server`，但不自动启动。客户端包也创建 `netrelay` 用户、安装两种单元，但**默认不 enable、不启动**：
+服务端包会创建 `netrelay` 系统用户并 `systemctl enable netrelay-server`，但不自动启动。客户端包也创建 `netrelay` 用户、安装 `netrelay-client-cli` systemd 单元，但**默认不 enable、不启动**：
 
 ```bash
 sudo systemctl start netrelay-server     # 配置 /etc/netrelay/server.yaml 后再启动
 journalctl -u netrelay-server -f
+
+sudo systemctl enable --now netrelay-client-cli   # 客户端 system 服务
+journalctl -u netrelay-client-cli -f
 ```
 
-客户端有两种运行方式：
+system 服务以 `netrelay` 用户运行（`HOME=/var/lib/netrelay`），因此读取 `/var/lib/netrelay/.config/netrelay/client.yaml`，其次 `/etc/netrelay/client.yaml`；**不会**读取 sudo 调用者（如 `/root` 或 `/home/<user>`）的 `~/.config`。
 
-```bash
-# 方式一：system 服务，以 netrelay 用户运行（需要 root）
-sudo systemctl enable --now netrelay-client-cli
-
-# 方式二：当前用户的 user 服务，不需要 root（推荐普通用户）
-systemctl --user enable --now netrelay-client-cli
-loginctl enable-linger "$USER"   # 未登录也保持运行（可选）
-
-journalctl --user -u netrelay-client-cli -f
-```
+普通用户不需要 sudo，直接运行 `netrelay-client-cli` 即可，此时读取当前用户的 `~/.config/netrelay/client.yaml`，其次 `/etc/netrelay/client.yaml`。
 
 `~/.config/netrelay/server.yaml`（服务运行用户的主目录）或 `~/.config/netrelay/client.yaml` 存在时优先于 `/etc/netrelay` 下的默认配置。`/etc/netrelay/*.yaml` 是包管理器 conffile，升级不会覆盖本地修改。
 

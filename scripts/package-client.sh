@@ -30,7 +30,6 @@ cp "configs/client.example.yaml" "$stage/config.example.yaml"
 cp "README.md" "$stage/README.md"
 [[ -f LICENSE ]] && cp LICENSE "$stage/LICENSE"
 [[ -f deploy/netrelay-client-cli.service ]] && cp "deploy/netrelay-client-cli.service" "$stage/"
-[[ -f deploy/netrelay-client-cli.user.service ]] && cp "deploy/netrelay-client-cli.user.service" "$stage/"
 [[ "$goos" != windows ]] && chmod 755 "$stage/netrelay-client-cli"
 
 mkdir -p "$(dirname "$outfile")"

@@ -62,10 +62,6 @@ case "$component" in
     extra_contents="  - src: $root/deploy/netrelay-client-cli.service
     dst: /usr/lib/systemd/system/netrelay-client-cli.service
     file_info:
-      mode: 0644
-  - src: $root/deploy/netrelay-client-cli.user.service
-    dst: /usr/lib/systemd/user/netrelay-client-cli.service
-    file_info:
       mode: 0644"
     scripts_block="scripts:
   preinstall: $root/deploy/package/client-preinstall.sh
