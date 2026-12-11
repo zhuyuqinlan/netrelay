@@ -27,10 +27,11 @@ build_and_pack() {
   ./scripts/package-$component.sh "$version" "$goos" "$goarch" "$bin"
 }
 
-# 服务端与命令行客户端：只发布 Linux。
-for arch in amd64 arm64; do
-  build_and_pack server linux "$arch"
-  build_and_pack client linux "$arch"
+# 服务端与命令行客户端：发布 Linux 与 Windows 的 amd64/arm64。
+for target in "linux amd64" "linux arm64" "windows amd64" "windows arm64"; do
+  read -r goos goarch <<<"$target"
+  build_and_pack server "$goos" "$goarch"
+  build_and_pack client "$goos" "$goarch"
 done
 
 # 汇总校验和（不含以往运行残留）。

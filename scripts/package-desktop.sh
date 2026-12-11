@@ -23,7 +23,7 @@ cd desktop
 case "$platform" in
   linux)
     # 一次构建 + 生成 AppImage / deb / rpm（AUR 产物不收集）。
-    wails3 task linux:package VERSION="$version"
+    wails3 task linux:package VERSION="$version" ARCH="$arch"
     src_dir="bin"
     ;;
   windows)

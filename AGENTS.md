@@ -56,7 +56,8 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 - 服务端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `server.yaml` / `server.local.yaml` / `configs/server*.yaml` > 可执行文件同目录 > `~/.config/netrelay/server.yaml` > `/etc/netrelay/server.yaml`。
 - 客户端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `client.yaml` / `client.local.yaml` / `configs/client*.yaml` > 可执行文件同目录 > `~/.config/netrelay/client.yaml` > `/etc/netrelay/client.yaml`。
 - deb/rpm 包由 `scripts/nfpm.sh`（nfpm v2.49.1）生成：服务端注册 systemd 服务 `netrelay-server`，默认配置写入 `/etc/netrelay/server.yaml`；命令行客户端安装命令 `netrelay-client-cli` 与同名 systemd 单元（默认 disable），默认配置写入 `/etc/netrelay/client.yaml`。两者均标记为 conffile（`config|noreplace`），用户配置优先于系统默认配置。
-- Release 的 deb/rpm 由 `scripts/sign-artifacts.sh` 加 GPG 签名（CI 依赖仓库 secret `GPG_PRIVATE_KEY`），公钥随 Release 发布；本地 `make release` 不自动签名。详见 `docs/release-signing.md`。
+- Release 的 deb/rpm 由 `scripts/sign-artifacts.sh` 加 GPG 签名（CI 依赖仓库 secret `GPG_PRIVATE_KEY`），Windows exe/NSIS 由 Authenticode 签名（secret `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD`）；公钥随 Release 发布。本地 `make release` 不自动签名。详见 `docs/release-signing.md`。
+- Go 发行 tar.gz 覆盖 Linux/Windows 的 amd64 与 arm64（Linux 另有 deb/rpm）；桌面端 Linux 覆盖 amd64/arm64，Windows 覆盖 amd64/arm64 的 NSIS 与 portable zip。
 - 客户端连接凭证可选；为空表示免凭证，填写时对应服务端 `server.password`。
 - 密码不落日志；`config.get` 返回时掩码为 `***`。
 - 本地配置与密钥（`configs/*.local.yaml`、`*.key`、`*.pem`）被 `.gitignore` 忽略，别提交。

@@ -38,6 +38,18 @@ jobs:
           - package: client
             goos: linux
             goarch: arm64
+          - package: server
+            goos: windows
+            goarch: amd64
+          - package: server
+            goos: windows
+            goarch: arm64
+          - package: client
+            goos: windows
+            goarch: amd64
+          - package: client
+            goos: windows
+            goarch: arm64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -79,9 +91,17 @@ jobs:
           retention-days: 3
 
   desktop-linux:
-    name: Desktop Linux (AppImage/deb/rpm)
+    name: Desktop Linux ${{ matrix.arch }} (AppImage/deb/rpm)
     needs: ci
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -91,7 +111,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev patchelf libfuse2 rpm
+            librsvg2-dev patchelf rpm
+          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -123,12 +144,12 @@ jobs:
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Build installers
-        run: ./scripts/package-desktop.sh linux amd64 "${{ steps.version.outputs.version }}"
+        run: ./scripts/package-desktop.sh linux ${{ matrix.arch }} "${{ steps.version.outputs.version }}"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-linux
+          name: desktop-linux-${{ matrix.arch }}
           path: dist/netrelay-client-*
           if-no-files-found: error
           retention-days: 3
@@ -189,6 +210,66 @@ jobs:
       - name: Build installer
         shell: bash
         run: bash ./scripts/package-desktop.sh windows ${{ matrix.arch }} "${{ steps.version.outputs.version }}"
+
+      - name: Sign exe and NSIS installer
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) {
+            throw "缺少仓库 secret WINDOWS_CERTIFICATE（base64 PFX），无法签名 Windows 产物"
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "netrelay-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found" }
+
+          function Sign-File($file) {
+            if (-not (Test-Path $file)) { throw "签名目标不存在: $file" }
+            $signArgs = @("sign", "/f", $pfxPath, "/fd", "SHA256",
+              "/tr", "http://timestamp.digicert.com", "/td", "SHA256")
+            if ($env:WINDOWS_CERTIFICATE_PASSWORD) {
+              $signArgs += @("/p", $env:WINDOWS_CERTIFICATE_PASSWORD)
+            }
+            $signArgs += $file
+            & $signtool @signArgs
+            if ($LASTEXITCODE -ne 0) { throw "signtool 签名失败: $file" }
+            $sig = Get-AuthenticodeSignature $file
+            if ($sig.Status -eq 'NotSigned' -or -not $sig.SignerCertificate) {
+              throw "签名校验失败: $file"
+            }
+            Write-Host "signed: $file ($($sig.SignerCertificate.Thumbprint))"
+          }
+
+          # 先签 exe，再用签名后的 exe 重新生成 NSIS 安装包，最后签安装包。
+          Sign-File "desktop\bin\netrelay-client.exe"
+          $archFlag = if ($env:ARCH -eq "amd64") { "AMD64" } else { "ARM64" }
+          Push-Location "desktop\build\windows\nsis"
+          & makensis "-DARG_WAILS_${archFlag}_BINARY=$($env:GITHUB_WORKSPACE)\desktop\bin\netrelay-client.exe" project.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis 重新打包失败" }
+          Pop-Location
+          Copy-Item "desktop\bin\netrelay-client-$env:ARCH-installer.exe" `
+            "dist\netrelay-client-$env:VERSION-windows-$env:ARCH-setup.exe" -Force
+          Sign-File "dist\netrelay-client-$env:VERSION-windows-$env:ARCH-setup.exe"
+
+      - name: Create portable zip
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "portable"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "desktop\bin\netrelay-client.exe" (Join-Path $dir "netrelay-client.exe")
+          Copy-Item "LICENSE" (Join-Path $dir "LICENSE")
+          Copy-Item "README.md" (Join-Path $dir "README.md")
+          $zip = "dist\netrelay-client-$env:VERSION-windows-$env:ARCH-portable.zip"
+          Compress-Archive -Path (Join-Path $dir "*") -DestinationPath $zip -Force
+          Write-Host "portable: $zip"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -277,16 +358,50 @@ jobs:
             done
           done
 
+      - name: Require Windows server/client tar.gz
+        run: |
+          shopt -s nullglob
+          for comp in server client-cli; do
+            for arch in amd64 arm64; do
+              files=(dist/netrelay-$comp-*-windows-$arch.tar.gz)
+              if [ ${#files[@]} -eq 0 ]; then
+                echo "缺少 netrelay-$comp windows/$arch tar.gz" >&2
+                exit 1
+              fi
+              echo "netrelay-$comp windows/$arch: ${files[*]}"
+            done
+          done
+
+      - name: Require desktop Linux amd64 and arm64
+        run: |
+          shopt -s nullglob
+          for arch in amd64 arm64; do
+            for ext in AppImage deb rpm; do
+              files=(dist/netrelay-client-[0-9]*-linux-$arch.$ext)
+              if [ ${#files[@]} -eq 0 ]; then
+                echo "缺少桌面 Linux $arch .$ext 安装包" >&2
+                exit 1
+              fi
+              echo "Desktop Linux $arch .$ext: ${files[*]}"
+            done
+          done
+
       - name: Require Windows amd64 and arm64 installers
         run: |
           shopt -s nullglob
           for arch in amd64 arm64; do
-            files=(dist/netrelay-client-*-windows-$arch-setup.exe)
+            files=(dist/netrelay-client-[0-9]*-windows-$arch-setup.exe)
             if [ ${#files[@]} -eq 0 ]; then
               echo "缺少 Windows $arch 安装包" >&2
               exit 1
             fi
             echo "Windows $arch: ${files[*]}"
+            files=(dist/netrelay-client-[0-9]*-windows-$arch-portable.zip)
+            if [ ${#files[@]} -eq 0 ]; then
+              echo "缺少 Windows $arch 绿色版" >&2
+              exit 1
+            fi
+            echo "Windows $arch portable: ${files[*]}"
           done
 
       - name: Generate SHA256SUMS
@@ -360,10 +475,11 @@ jobs:
             echo
             echo "### 说明"
             echo
-            echo "- 服务端与命令行客户端发布 Linux（amd64/arm64）的 tar.gz、deb 与 rpm。"
+            echo "- 服务端与命令行客户端发布 Linux/Windows（amd64/arm64）的 tar.gz；Linux 另提供 deb 与 rpm。"
             echo "- 服务端 deb/rpm 安装 systemd 服务 netrelay-server，默认配置为 /etc/netrelay/server.yaml（可被 ~/.config/netrelay/server.yaml 覆盖）。"
             echo "- 命令行客户端 deb/rpm 安装 netrelay-client-cli 命令与同名 systemd 单元（默认 disable），默认配置为 /etc/netrelay/client.yaml；system 服务以 netrelay 用户运行，覆盖配置在 /var/lib/netrelay/.config/netrelay/client.yaml。"
-            echo "- Linux 桌面安装包提供 AppImage、deb 与 rpm；Windows 桌面安装包提供 x64（amd64）与 ARM64 NSIS 安装包，未签名，SmartScreen 可能提示。"
+            echo "- Linux 桌面安装包提供 amd64/arm64 的 AppImage、deb 与 rpm。"
+            echo "- Windows 桌面安装包提供 amd64/arm64 的 NSIS 安装包与绿色版 zip；exe 与安装包均使用 Authenticode 签名。"
             echo "- 所有发行包均采用 MIT 许可证。"
             if [ -n "$keyid" ]; then
               echo "- Linux deb/rpm 已使用 GPG 签名；公钥见 \`netrelay-signing-key.asc\`，指纹 \`$keyid\`。"

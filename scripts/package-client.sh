@@ -29,8 +29,10 @@ cp "$binfile" "$stage/netrelay-client-cli$exe"
 cp "configs/client.example.yaml" "$stage/config.example.yaml"
 cp "README.md" "$stage/README.md"
 [[ -f LICENSE ]] && cp LICENSE "$stage/LICENSE"
-[[ -f deploy/netrelay-client-cli.service ]] && cp "deploy/netrelay-client-cli.service" "$stage/"
-[[ "$goos" != windows ]] && chmod 755 "$stage/netrelay-client-cli"
+if [[ "$goos" != windows ]]; then
+  [[ -f deploy/netrelay-client-cli.service ]] && cp "deploy/netrelay-client-cli.service" "$stage/"
+  chmod 755 "$stage/netrelay-client-cli"
+fi
 
 mkdir -p "$(dirname "$outfile")"
 outfile_abs="$(cd "$(dirname "$outfile")" && pwd)/$(basename "$outfile")"

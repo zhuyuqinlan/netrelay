@@ -336,13 +336,16 @@ make desktop-dev          # 开发模式（需先执行 pnpm --dir desktop insta
 netrelay-server-<version>-linux-<arch>.tar.gz
 netrelay-server-<version>-linux-<arch>.deb
 netrelay-server-<version>-linux-<arch>.rpm
+netrelay-server-<version>-windows-<arch>.tar.gz
 netrelay-client-cli-<version>-linux-<arch>.tar.gz
 netrelay-client-cli-<version>-linux-<arch>.deb
 netrelay-client-cli-<version>-linux-<arch>.rpm
-netrelay-client-<version>-windows-<arch>-setup.exe
+netrelay-client-cli-<version>-windows-<arch>.tar.gz
 netrelay-client-<version>-linux-<arch>.AppImage
 netrelay-client-<version>-linux-<arch>.deb
 netrelay-client-<version>-linux-<arch>.rpm
+netrelay-client-<version>-windows-<arch>-setup.exe
+netrelay-client-<version>-windows-<arch>-portable.zip
 SHA256SUMS
 ```
 

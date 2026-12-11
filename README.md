@@ -120,7 +120,7 @@ make package-desktop # 生成安装包（Linux: AppImage/deb/rpm）
 GitHub Actions 位于 `.github/workflows/`：
 
 - `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建与 Linux 安装包检查；也可被发布流程复用。
-- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端与命令行客户端的 tar.gz、deb、rpm（含 systemd 服务与 `/etc/netrelay` 默认配置），以及 Linux（AppImage/deb/rpm）与 Windows（x64/ARM64 NSIS）桌面安装包；所有 deb/rpm 由 GPG 签名后发布。Windows 产物未签名，SmartScreen 可能提示。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端与命令行客户端（Linux/Windows，amd64/arm64）的 tar.gz、Linux deb/rpm，以及 Linux amd64/arm64 桌面安装包与 Windows amd64/arm64 的 NSIS/绿色版；deb/rpm 由 GPG 签名，Windows exe 与 NSIS 由 Authenticode 签名后发布。
 
 ```bash
 git tag v1.0.0

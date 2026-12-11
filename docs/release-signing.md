@@ -63,7 +63,25 @@ gpg --import netrelay-signing-key.asc
 `verify-deb-signature.sh` 按相同顺序拼接后调用 `gpg --verify`，不依赖
 `debsig-verify` 的 policy 配置。
 
-## 5. 轮换密钥
+## 5. Windows Authenticode 签名
+
+Windows 桌面产物需要代码签名证书（PFX）：
+
+| Secret | 必填 | 说明 |
+|---|---|---|
+| `WINDOWS_CERTIFICATE` | 是 | PFX 文件的 base64（`base64 -w0 cert.pfx`） |
+| `WINDOWS_CERTIFICATE_PASSWORD` | 是 | PFX 口令 |
+
+`release.yml` 的 Windows 作业会：
+
+1. 用 `signtool` 签 `netrelay-client.exe`；
+2. 用签名后的 exe 重新调用 `makensis` 生成 NSIS 安装包；
+3. 签 NSIS 安装包；
+4. 把签名后的 exe 打进 `*-portable.zip`（绿色版）。
+
+缺少 `WINDOWS_CERTIFICATE` 时 Windows 作业会明确失败，不会发布未签名的 exe/安装包。
+
+## 6. 轮换密钥
 
 1. 用 `gen-signing-key.sh` 生成新密钥（或指定新的 UID/目录）；
 2. 更新 `GPG_PRIVATE_KEY`；

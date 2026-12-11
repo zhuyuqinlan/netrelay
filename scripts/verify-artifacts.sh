@@ -61,7 +61,7 @@ fi
 
 # ---- 2. tar.gz 发行归档 ----
 verify_archive() {
-  local p="$1" topdir="$2" binname="$3" base name os arch work listing target
+  local p="$1" topdir="$2" binname="$3" base name os arch work listing target binfile
   base="$(basename "$p")"
   [[ -s "$p" ]] || { echo "verify: FAIL: 归档为空: $p" >&2; fail=1; return; }
   check_version_name "$base"
@@ -70,27 +70,29 @@ verify_archive() {
   arch="${name##*-}"
   os="${name%-*}"
   os="${os##*-}"
+  binfile="$binname"
+  [[ "$os" == windows ]] && binfile="$binname.exe"
 
   work="$tmp/$base"
   mkdir -p "$work"
   listing="$(tar -tzf "$p")"
-  grep -qE "^$topdir/$binname$" <<<"$listing" \
-    || { echo "verify: FAIL: $base 缺少可执行文件" >&2; fail=1; }
-  grep -qE "^$topdir/config\.example\.yaml$" <<<"$listing" \
+  grep -qx "$topdir/$binfile" <<<"$listing" \
+    || { echo "verify: FAIL: $base 缺少可执行文件 $binfile" >&2; fail=1; }
+  grep -qx "$topdir/config.example.yaml" <<<"$listing" \
     || { echo "verify: FAIL: $base 缺少 config.example.yaml" >&2; fail=1; }
-  if [[ "$topdir" == "netrelay-client-cli" ]]; then
-    grep -qE "^$topdir/netrelay-client-cli\.service$" <<<"$listing" \
+  if [[ "$topdir" == "netrelay-client-cli" && "$os" == linux ]]; then
+    grep -qx "$topdir/netrelay-client-cli.service" <<<"$listing" \
       || { echo "verify: FAIL: $base 缺少 netrelay-client-cli.service" >&2; fail=1; }
   fi
-  tar -xzf "$p" -C "$work" "$topdir/$binname" 2>/dev/null || true
-  target="$work/$topdir/$binname"
+  tar -xzf "$p" -C "$work" "$topdir/$binfile" 2>/dev/null || true
+  target="$work/$topdir/$binfile"
 
   if [[ -f "$target" ]]; then
     match_arch "$target" "$arch" || {
       echo "verify: FAIL: $base 架构不符($arch): $(file "$target")" >&2
       fail=1
     }
-    grep -qE "^$topdir/LICENSE$" <<<"$listing" \
+    grep -qx "$topdir/LICENSE" <<<"$listing" \
       || { echo "verify: FAIL: $base 缺少 LICENSE" >&2; fail=1; }
     ok "$base (os=$os arch=$arch)"
   else
@@ -237,7 +239,7 @@ for p in "${installers[@]}"; do
   size="$(stat -c%s "$p" 2>/dev/null || stat -f%z "$p")"
   check_version_name "$base"
   case "$base" in
-    *.AppImage|*.deb|*.rpm|*-setup.exe|*.dmg) ok "安装包 $base ($size bytes)" ;;
+    *.AppImage|*.deb|*.rpm|*-setup.exe|*.dmg|*.zip) ok "安装包 $base ($size bytes)" ;;
     *) echo "verify: FAIL: 未知安装包格式: $base" >&2; fail=1 ;;
   esac
   if [[ "$size" -lt 1000000 ]]; then
