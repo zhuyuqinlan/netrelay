@@ -154,7 +154,9 @@ deb_field() {
 deb_files() {
   local p="$1" member
   if command -v dpkg-deb >/dev/null 2>&1; then
-    dpkg-deb -c "$p" 2>/dev/null | awk '{print $NF}' | sed -e 's|^\./|/|'
+    # 使用 fsys tarfile 而不是 `-c`：后者会把软链接显示成 `path -> target`，
+    # awk 取最后一列会拿到目标路径而不是链接本身的路径。
+    dpkg-deb --fsys-tarfile "$p" 2>/dev/null | tar -t 2>/dev/null | sed -e 's|^\./|/|'
   else
     member="$(deb_member "$p" data)"
     [[ -n "$member" ]] || return 0
