@@ -1,0 +1,23 @@
+[Unit]
+Description=NetRelay Client CLI
+Documentation=https://github.com/zhuyuqinlan/netrelay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=netrelay
+Group=netrelay
+# 不传 -config：按 ~/.config/netrelay/client.yaml > /etc/netrelay/client.yaml 的顺序查找。
+ExecStart=/usr/bin/netrelay-client
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=-/etc/netrelay/client.env
+
+[Install]
+WantedBy=multi-user.target

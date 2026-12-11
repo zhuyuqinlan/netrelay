@@ -49,6 +49,7 @@ cp configs/server.example.yaml configs/server.local.yaml
 ```bash
 make build-client
 # 自动查找 client.yaml：当前目录 -> 可执行文件目录 -> ~/.config/netrelay -> /etc/netrelay
+# 可执行文件名 netrelay-client；安装包同时提供 netrelay-cli 别名
 ./dist/bin/netrelay-client-linux-amd64 -config configs/client.local.yaml
 ```
 
@@ -66,7 +67,7 @@ sudo rpm --import netrelay-signing-key.asc   # Fedora/RHEL 安装 rpm 前导入
 sudo dpkg -i netrelay-server-<version>-linux-amd64.deb     # Debian/Ubuntu
 sudo rpm -i  netrelay-server-<version>-linux-amd64.rpm     # Fedora/RHEL
 
-# 命令行客户端：默认配置 /etc/netrelay/client.yaml
+# 命令行客户端：命令 netrelay-cli（别名 netrelay-client），注册 netrelay-cli 服务
 sudo dpkg -i netrelay-cli-<version>-linux-amd64.deb
 sudo rpm -i  netrelay-cli-<version>-linux-amd64.rpm
 ```
@@ -74,11 +75,13 @@ sudo rpm -i  netrelay-cli-<version>-linux-amd64.rpm
 deb 可用随包提供的脚本校验 `_gpgorigin` 签名：`./netrelay-verify-deb-signature.sh netrelay-server-<version>-linux-amd64.deb`；rpm 用 `rpm --checksig <file.rpm>`。
 ```
 
-服务端包会创建 `netrelay` 系统用户并 `systemctl enable netrelay-server`，但不会自动启动（避免未配置密码/TLS 时暴露端口）：
+服务端包会创建 `netrelay` 系统用户并 `systemctl enable netrelay-server`；客户端包同样创建该用户并 `systemctl enable netrelay-cli`。两者都不会自动启动（避免未配置密码/TLS 或示例地址时直接跑起来）：
 
 ```bash
 sudo systemctl start netrelay-server     # 配置 /etc/netrelay/server.yaml 后再启动
+sudo systemctl start netrelay-cli        # 配置 /etc/netrelay/client.yaml 后再启动
 journalctl -u netrelay-server -f
+journalctl -u netrelay-cli -f
 ```
 
 `~/.config/netrelay/server.yaml`（服务运行用户的主目录）或 `~/.config/netrelay/client.yaml` 存在时优先于 `/etc/netrelay` 下的默认配置。`/etc/netrelay/*.yaml` 是包管理器 conffile，升级不会覆盖本地修改。

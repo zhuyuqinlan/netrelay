@@ -78,6 +78,12 @@ verify_archive() {
     || { echo "verify: FAIL: $base 缺少可执行文件" >&2; fail=1; }
   grep -qE "^$topdir/config\.example\.yaml$" <<<"$listing" \
     || { echo "verify: FAIL: $base 缺少 config.example.yaml" >&2; fail=1; }
+  if [[ "$topdir" == "netrelay-cli" ]]; then
+    grep -qE "^$topdir/netrelay-cli$" <<<"$listing" \
+      || { echo "verify: FAIL: $base 缺少 netrelay-cli 命令别名" >&2; fail=1; }
+    grep -qE "^$topdir/netrelay-cli\.service$" <<<"$listing" \
+      || { echo "verify: FAIL: $base 缺少 netrelay-cli.service" >&2; fail=1; }
+  fi
   tar -xzf "$p" -C "$work" "$topdir/$binname" 2>/dev/null || true
   target="$work/$topdir/$binname"
 
@@ -162,15 +168,16 @@ rpm_field() {
 }
 
 check_package() {
-  local p="$1" base want_name want_bin want_cfg want_unit
+  local p="$1" base want_name want_bin want_cfg want_unit want_alias
   local pkg_name pkg_ver pkg_arch files expect_ver got_arch
   base="$(basename "$p")"
   [[ -s "$p" ]] || { echo "verify: FAIL: 包为空: $p" >&2; fail=1; return; }
   check_version_name "$base"
 
+  want_alias=""
   case "$base" in
     netrelay-server-*) want_name="netrelay-server"; want_bin="/usr/sbin/netrelay-server"; want_cfg="/etc/netrelay/server.yaml"; want_unit="/usr/lib/systemd/system/netrelay-server.service" ;;
-    netrelay-cli-*) want_name="netrelay-cli"; want_bin="/usr/bin/netrelay-client"; want_cfg="/etc/netrelay/client.yaml"; want_unit="" ;;
+    netrelay-cli-*) want_name="netrelay-cli"; want_bin="/usr/bin/netrelay-client"; want_cfg="/etc/netrelay/client.yaml"; want_unit="/usr/lib/systemd/system/netrelay-cli.service"; want_alias="/usr/bin/netrelay-cli" ;;
     *) echo "verify: FAIL: 未知包名: $base" >&2; fail=1; return ;;
   esac
 
@@ -210,6 +217,10 @@ check_package() {
   if [[ -n "$want_unit" ]]; then
     grep -qx "$want_unit" <<<"$files" \
       || { echo "verify: FAIL: $base 缺少 systemd 单元 $want_unit" >&2; fail=1; }
+  fi
+  if [[ -n "$want_alias" ]]; then
+    grep -qx "$want_alias" <<<"$files" \
+      || { echo "verify: FAIL: $base 缺少命令别名 $want_alias" >&2; fail=1; }
   fi
   ok "包 $base ($pkg_name $pkg_ver $pkg_arch)"
 }

@@ -59,8 +59,18 @@ case "$component" in
     bin_dst="/usr/bin/netrelay-client"
     config_src="$root/configs/client.default.yaml"
     config_dst="/etc/netrelay/client.yaml"
-    extra_contents=""
-    scripts_block=""
+    extra_contents="  - src: /usr/bin/netrelay-client
+    dst: /usr/bin/netrelay-cli
+    type: symlink
+  - src: $root/deploy/netrelay-cli.service
+    dst: /usr/lib/systemd/system/netrelay-cli.service
+    file_info:
+      mode: 0644"
+    scripts_block="scripts:
+  preinstall: $root/deploy/package/client-preinstall.sh
+  postinstall: $root/deploy/package/client-postinstall.sh
+  preremove: $root/deploy/package/client-preremove.sh
+  postremove: $root/deploy/package/client-postremove.sh"
     ;;
   *) die "未知组件: $component" ;;
 esac

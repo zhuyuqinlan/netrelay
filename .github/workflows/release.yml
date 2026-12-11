@@ -363,7 +363,7 @@ jobs:
             echo
             echo "- 服务端与命令行客户端发布 Linux（amd64/arm64）的 tar.gz、deb 与 rpm。"
             echo "- 服务端 deb/rpm 安装 systemd 服务 netrelay-server，默认配置为 /etc/netrelay/server.yaml（可被 ~/.config/netrelay/server.yaml 覆盖）。"
-            echo "- 命令行客户端 deb/rpm 默认配置为 /etc/netrelay/client.yaml（可被 ~/.config/netrelay/client.yaml 覆盖）。"
+            echo "- 命令行客户端 deb/rpm 安装 netrelay-cli systemd 服务（命令 netrelay-cli），默认配置为 /etc/netrelay/client.yaml（可被 ~/.config/netrelay/client.yaml 覆盖）。"
             echo "- Linux 桌面安装包提供 AppImage、deb 与 rpm；Windows 桌面安装包提供 x64（amd64）与 ARM64 NSIS 安装包，未签名，SmartScreen 可能提示。"
             echo "- 所有发行包均采用 MIT 许可证。"
             if [ -n "$keyid" ]; then
