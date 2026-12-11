@@ -24,14 +24,14 @@ trap 'rm -rf "$work"' EXIT
 
 stage="$work/netrelay-cli"
 mkdir -p "$stage"
-cp "$binfile" "$stage/netrelay-client$exe"
+cp "$binfile" "$stage/netrelay-client-cli$exe"
 cp "configs/client.example.yaml" "$stage/config.example.yaml"
 cp "README.md" "$stage/README.md"
 [[ -f LICENSE ]] && cp LICENSE "$stage/LICENSE"
 [[ -f deploy/netrelay-cli.service ]] && cp "deploy/netrelay-cli.service" "$stage/"
 if [[ "$goos" != windows ]]; then
-  chmod 755 "$stage/netrelay-client"
-  ln -sf netrelay-client "$stage/netrelay-cli"
+  chmod 755 "$stage/netrelay-client-cli"
+  ln -sf netrelay-client-cli "$stage/netrelay-cli"
 fi
 
 mkdir -p "$(dirname "$outfile")"

@@ -55,7 +55,7 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 - 证书/私钥/`ca_file` 的相对路径**相对于配置文件所在目录**解析，不是工作目录。
 - 服务端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `server.yaml` / `server.local.yaml` / `configs/server*.yaml` > 可执行文件同目录 > `~/.config/netrelay/server.yaml` > `/etc/netrelay/server.yaml`。
 - 客户端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `client.yaml` / `client.local.yaml` / `configs/client*.yaml` > 可执行文件同目录 > `~/.config/netrelay/client.yaml` > `/etc/netrelay/client.yaml`。
-- deb/rpm 包由 `scripts/nfpm.sh`（nfpm v2.49.1）生成：服务端注册 systemd 服务 `netrelay-server`，默认配置写入 `/etc/netrelay/server.yaml`；命令行客户端注册 `netrelay-cli` 服务（`/usr/bin/netrelay-cli` 是 `netrelay-client` 的别名），默认配置写入 `/etc/netrelay/client.yaml`。两者均标记为 conffile（`config|noreplace`），用户配置优先于系统默认配置。
+- deb/rpm 包由 `scripts/nfpm.sh`（nfpm v2.49.1）生成：服务端注册 systemd 服务 `netrelay-server`，默认配置写入 `/etc/netrelay/server.yaml`；命令行客户端注册 `netrelay-cli` 服务（`/usr/bin/netrelay-client-cli` 为命令，`/usr/bin/netrelay-cli` 为别名），默认配置写入 `/etc/netrelay/client.yaml`。两者均标记为 conffile（`config|noreplace`），用户配置优先于系统默认配置。
 - Release 的 deb/rpm 由 `scripts/sign-artifacts.sh` 加 GPG 签名（CI 依赖仓库 secret `GPG_PRIVATE_KEY`），公钥随 Release 发布；本地 `make release` 不自动签名。详见 `docs/release-signing.md`。
 - 客户端连接凭证可选；为空表示免凭证，填写时对应服务端 `server.password`。
 - 密码不落日志；`config.get` 返回时掩码为 `***`。

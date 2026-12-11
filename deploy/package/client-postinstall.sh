@@ -17,7 +17,7 @@ fi
 cat <<'MSG'
 NetRelay 命令行客户端已安装，并注册为 systemd 服务 netrelay-cli。
 
-命令：netrelay-cli（同 netrelay-client）
+命令：netrelay-client-cli（别名 netrelay-cli）
 默认配置：/etc/netrelay/client.yaml
 用户覆盖：~/.config/netrelay/client.yaml（存在时优先）
 

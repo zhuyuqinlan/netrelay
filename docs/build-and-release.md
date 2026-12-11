@@ -359,7 +359,9 @@ netrelay-server/
 
 ```text
 netrelay-cli/
-  netrelay-client
+  netrelay-client-cli
+  netrelay-cli
+  netrelay-cli.service
   config.example.yaml
   README.md
   LICENSE
@@ -369,12 +371,12 @@ deb/rpm 包内布局：
 
 ```text
 /usr/sbin/netrelay-server                  # 服务端
-/usr/bin/netrelay-client                   # 命令行客户端
+/usr/bin/netrelay-client-cli             # 命令行客户端
 /etc/netrelay/server.yaml                  # conffile，服务端默认配置
 /etc/netrelay/client.yaml                  # conffile，客户端默认配置
 /usr/lib/systemd/system/netrelay-server.service
 /usr/lib/systemd/system/netrelay-cli.service
-/usr/bin/netrelay-cli                      # 指向 netrelay-client 的别名
+/usr/bin/netrelay-cli                      # 指向 netrelay-client-cli 的别名
 /usr/share/doc/netrelay-server/LICENSE     # 客户端为 netrelay-cli
 ```
 

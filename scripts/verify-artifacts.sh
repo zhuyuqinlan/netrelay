@@ -110,7 +110,7 @@ done
 for p in "$dist"/netrelay-cli-*.tar.gz; do
   [[ -f "$p" ]] || continue
   found=1
-  verify_archive "$p" "netrelay-cli" "netrelay-client"
+  verify_archive "$p" "netrelay-cli" "netrelay-client-cli"
 done
 
 # ---- 3. Linux deb/rpm 包 ----
@@ -177,7 +177,7 @@ check_package() {
   want_alias=""
   case "$base" in
     netrelay-server-*) want_name="netrelay-server"; want_bin="/usr/sbin/netrelay-server"; want_cfg="/etc/netrelay/server.yaml"; want_unit="/usr/lib/systemd/system/netrelay-server.service" ;;
-    netrelay-cli-*) want_name="netrelay-cli"; want_bin="/usr/bin/netrelay-client"; want_cfg="/etc/netrelay/client.yaml"; want_unit="/usr/lib/systemd/system/netrelay-cli.service"; want_alias="/usr/bin/netrelay-cli" ;;
+    netrelay-cli-*) want_name="netrelay-cli"; want_bin="/usr/bin/netrelay-client-cli"; want_cfg="/etc/netrelay/client.yaml"; want_unit="/usr/lib/systemd/system/netrelay-cli.service"; want_alias="/usr/bin/netrelay-cli" ;;
     *) echo "verify: FAIL: 未知包名: $base" >&2; fail=1; return ;;
   esac
 

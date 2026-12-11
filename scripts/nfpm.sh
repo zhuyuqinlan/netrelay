@@ -56,10 +56,10 @@ case "$component" in
     name="netrelay-cli"
     prefix="netrelay-cli"
     description="NetRelay command-line client."
-    bin_dst="/usr/bin/netrelay-client"
+    bin_dst="/usr/bin/netrelay-client-cli"
     config_src="$root/configs/client.default.yaml"
     config_dst="/etc/netrelay/client.yaml"
-    extra_contents="  - src: /usr/bin/netrelay-client
+    extra_contents="  - src: /usr/bin/netrelay-client-cli
     dst: /usr/bin/netrelay-cli
     type: symlink
   - src: $root/deploy/netrelay-cli.service

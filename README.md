@@ -49,7 +49,7 @@ cp configs/server.example.yaml configs/server.local.yaml
 ```bash
 make build-client
 # 自动查找 client.yaml：当前目录 -> 可执行文件目录 -> ~/.config/netrelay -> /etc/netrelay
-# 可执行文件名 netrelay-client；安装包同时提供 netrelay-cli 别名
+# 构建产物名 netrelay-client-linux-*；deb/rpm 安装后的命令为 netrelay-client-cli（别名 netrelay-cli）
 ./dist/bin/netrelay-client-linux-amd64 -config configs/client.local.yaml
 ```
 
@@ -67,7 +67,7 @@ sudo rpm --import netrelay-signing-key.asc   # Fedora/RHEL 安装 rpm 前导入
 sudo dpkg -i netrelay-server-<version>-linux-amd64.deb     # Debian/Ubuntu
 sudo rpm -i  netrelay-server-<version>-linux-amd64.rpm     # Fedora/RHEL
 
-# 命令行客户端：命令 netrelay-cli（别名 netrelay-client），注册 netrelay-cli 服务
+# 命令行客户端：命令 netrelay-client-cli（别名 netrelay-cli），注册 netrelay-cli 服务
 sudo dpkg -i netrelay-cli-<version>-linux-amd64.deb
 sudo rpm -i  netrelay-cli-<version>-linux-amd64.rpm
 ```
