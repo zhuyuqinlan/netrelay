@@ -57,11 +57,17 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Build all Go targets
-        run: ./scripts/build-all-go.sh 0.0.0-ci "${{ github.sha }}" "$(git show -s --format=%cI HEAD)"
+      - name: Install nfpm
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.1
 
-      - name: Verify binaries
-        run: ./scripts/verify-artifacts.sh dist
+      - name: Install verification tools
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Build and package
+        run: ./scripts/release-go.sh 0.0.0 "${{ github.sha }}" "$(git show -s --format=%cI HEAD)"
+
+      - name: Verify binaries and packages
+        run: ./scripts/verify-artifacts.sh dist 0.0.0
 
   integration:
     name: Integration tests

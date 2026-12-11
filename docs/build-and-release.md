@@ -334,12 +334,15 @@ make desktop-dev          # 开发模式（需先执行 pnpm --dir desktop insta
 
 ```text
 netrelay-server-<version>-linux-<arch>.tar.gz
-netrelay-core-<version>-<os>-<arch>.zip
+netrelay-server-<version>-linux-<arch>.deb
+netrelay-server-<version>-linux-<arch>.rpm
+netrelay-cli-<version>-linux-<arch>.tar.gz
+netrelay-cli-<version>-linux-<arch>.deb
+netrelay-cli-<version>-linux-<arch>.rpm
 netrelay-client-<version>-windows-<arch>-setup.exe
 netrelay-client-<version>-linux-<arch>.AppImage
 netrelay-client-<version>-linux-<arch>.deb
 netrelay-client-<version>-linux-<arch>.rpm
-netrelay-client-<version>-macos-<arch>.dmg
 SHA256SUMS
 ```
 
@@ -355,11 +358,22 @@ netrelay-server/
 ```
 
 ```text
-netrelay-core/
-  netrelay-core[.exe]
+netrelay-cli/
+  netrelay-client
   config.example.yaml
   README.md
   LICENSE
+```
+
+deb/rpm 包内布局：
+
+```text
+/usr/sbin/netrelay-server                  # 服务端
+/usr/bin/netrelay-client                   # 命令行客户端
+/etc/netrelay/server.yaml                  # conffile，服务端默认配置
+/etc/netrelay/client.yaml                  # conffile，客户端默认配置
+/usr/lib/systemd/system/netrelay-server.service
+/usr/share/doc/netrelay-server/LICENSE     # 客户端为 netrelay-cli
 ```
 
 Tauri 安装包不额外套 ZIP；直接上传安装器。
@@ -552,6 +566,7 @@ Linux arm64 的 Tauri 构建需要交叉工具链与 WebKitGTK arm64，成本高
 - 构建时间：CI 使用 Tag 提交时间或 `SOURCE_DATE_EPOCH`，避免每次构建时间不同；本地可用当前时间。
 - 依赖缓存不得替代锁文件校验；缓存 miss 时必须能完整构建。
 - 产物校验在 `verify` 作业独立执行，不复用构建作业的文件系统。
+- deb/rpm 由 `scripts/sign-artifacts.sh` 签名并在发布前校验，详见 [发布签名](release-signing.md)。
 
 ## 9. 部署
 
@@ -567,17 +582,16 @@ Wants=network-online.target
 Type=simple
 User=netrelay
 Group=netrelay
-ExecStart=/usr/sbin/netrelay-server -config /etc/netrelay/server.yaml
+ExecStart=/usr/sbin/netrelay-server
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536
+RuntimeDirectory=netrelay
+RuntimeDirectoryMode=0750
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/run/netrelay
-AmbientCapabilities=
-CapabilityBoundingSet=
 EnvironmentFile=-/etc/netrelay/server.env
 
 [Install]
@@ -585,9 +599,9 @@ WantedBy=multi-user.target
 ```
 
 - 端口 32920 不需要 `CAP_NET_BIND_SERVICE`。
-- `/etc/netrelay/server.yaml` 权限 0600，属主 `netrelay`。
-- `/etc/netrelay/server.env` 放 `NETRELAY_TOKEN_*`，权限 0600。
-- 日志走 journald：`journalctl -u netrelay-server -f`。
+- 不传 `-config`：服务启动时按 `~/.config/netrelay/server.yaml` > `/etc/netrelay/server.yaml` 查找，用户配置存在时覆盖包的默认配置。
+- `/etc/netrelay/server.yaml` 由 deb/rpm 作为 conffile 安装，postinstall 调整为 0640 root:netrelay（升级不覆盖本地修改）。
+- `/etc/netrelay/server.env` 放密码类环境变量，权限 0600；TLS 私钥权限 0600 且属主 `netrelay`。
 
 ### 9.2 防火墙
 

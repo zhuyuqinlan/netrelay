@@ -8,6 +8,7 @@ cd "$root"
 
 case "$component" in
   server) pkg="./cmd/netrelay-server" ;;
+  client) pkg="./cmd/netrelay-client" ;;
   *) echo "unknown component: $component" >&2; exit 2 ;;
 esac
 

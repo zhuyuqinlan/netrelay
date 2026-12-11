@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 校验 dist/ 下的构建产物：服务端二进制、Go 发行归档、桌面安装包与 SHA256SUMS。
+# 校验 dist/ 下的构建产物：服务端/客户端二进制、tar.gz 归档、Linux deb/rpm、
+# 桌面安装包与 SHA256SUMS。
 #
 # 用法: verify-artifacts.sh <dist-dir> [version]
 set -euo pipefail
@@ -39,6 +40,11 @@ match_arch() {
   esac
 }
 
+# 与 scripts/nfpm.sh 一致：RPM 版本号中的非法字符替换为 '.'。
+sanitize_version() {
+  printf '%s' "${1#v}" | sed -e 's/[^0-9A-Za-z._+~]/-/g' -e 's/-/./g'
+}
+
 # ---- 1. 裸二进制（make build / build-all 的输出） ----
 if [[ -d "$dist/bin" ]]; then
   for p in "$dist"/bin/netrelay-server-*; do
@@ -53,45 +59,169 @@ if [[ -d "$dist/bin" ]]; then
   done
 fi
 
-# ---- 2. Go 发行归档 ----
-archives=("$dist"/netrelay-server-*.tar.gz)
-for p in "${archives[@]}"; do
-  [[ -f "$p" ]] || continue
-  found=1
+# ---- 2. tar.gz 发行归档 ----
+verify_archive() {
+  local p="$1" topdir="$2" binname="$3" base name os arch work listing target
   base="$(basename "$p")"
-  [[ -s "$p" ]] || { echo "verify: FAIL: 归档为空: $p" >&2; fail=1; continue; }
+  [[ -s "$p" ]] || { echo "verify: FAIL: 归档为空: $p" >&2; fail=1; return; }
   check_version_name "$base"
 
   name="${base%.tar.gz}"
-  name="${name%.zip}"
   arch="${name##*-}"
   os="${name%-*}"
   os="${os##*-}"
 
   work="$tmp/$base"
   mkdir -p "$work"
-
   listing="$(tar -tzf "$p")"
-  grep -qE '^netrelay-server/netrelay-server$' <<<"$listing" \
+  grep -qE "^$topdir/$binname$" <<<"$listing" \
     || { echo "verify: FAIL: $base 缺少可执行文件" >&2; fail=1; }
-  grep -qE '^netrelay-server/config\.example\.yaml$' <<<"$listing" \
+  grep -qE "^$topdir/config\.example\.yaml$" <<<"$listing" \
     || { echo "verify: FAIL: $base 缺少 config.example.yaml" >&2; fail=1; }
-  tar -xzf "$p" -C "$work" netrelay-server/netrelay-server 2>/dev/null || true
-  target="$work/netrelay-server/netrelay-server"
+  tar -xzf "$p" -C "$work" "$topdir/$binname" 2>/dev/null || true
+  target="$work/$topdir/$binname"
 
-  if [[ -n "${target:-}" && -f "$target" ]]; then
+  if [[ -f "$target" ]]; then
     match_arch "$target" "$arch" || {
       echo "verify: FAIL: $base 架构不符($arch): $(file "$target")" >&2
       fail=1
     }
+    grep -qE "^$topdir/LICENSE$" <<<"$listing" \
+      || { echo "verify: FAIL: $base 缺少 LICENSE" >&2; fail=1; }
     ok "$base (os=$os arch=$arch)"
   else
     echo "verify: FAIL: $base 无法取出可执行文件" >&2
     fail=1
   fi
+}
+
+for p in "$dist"/netrelay-server-*.tar.gz; do
+  [[ -f "$p" ]] || continue
+  found=1
+  verify_archive "$p" "netrelay-server" "netrelay-server"
 done
 
-# ---- 3. 桌面安装包 ----
+for p in "$dist"/netrelay-cli-*.tar.gz; do
+  [[ -f "$p" ]] || continue
+  found=1
+  verify_archive "$p" "netrelay-cli" "netrelay-client"
+done
+
+# ---- 3. Linux deb/rpm 包 ----
+deb_member() {
+  local p="$1" prefix="$2" listing
+  listing="$(ar t "$p" 2>/dev/null || true)"
+  printf '%s\n' "$listing" | grep -m1 -E "^$prefix\.tar(\.(gz|xz|zst))?$" || true
+}
+
+deb_cat() {
+  local p="$1" member="$2" path="$3"
+  case "$member" in
+    *.gz) ar p "$p" "$member" 2>/dev/null | tar -xzO "$path" 2>/dev/null ;;
+    *.xz) ar p "$p" "$member" 2>/dev/null | tar -xJO "$path" 2>/dev/null ;;
+    *.zst) ar p "$p" "$member" 2>/dev/null | tar --zstd -xO "$path" 2>/dev/null ;;
+    *) ar p "$p" "$member" 2>/dev/null | tar -xO "$path" 2>/dev/null ;;
+  esac
+}
+
+deb_list() {
+  local p="$1" member="$2"
+  case "$member" in
+    *.gz) ar p "$p" "$member" 2>/dev/null | tar -tz 2>/dev/null ;;
+    *.xz) ar p "$p" "$member" 2>/dev/null | tar -tJ 2>/dev/null ;;
+    *.zst) ar p "$p" "$member" 2>/dev/null | tar --zstd -t 2>/dev/null ;;
+    *) ar p "$p" "$member" 2>/dev/null | tar -t 2>/dev/null ;;
+  esac
+}
+
+deb_field() {
+  local p="$1" field="$2" member
+  if command -v dpkg-deb >/dev/null 2>&1; then
+    dpkg-deb -f "$p" "$field" 2>/dev/null
+  else
+    member="$(deb_member "$p" control)"
+    [[ -n "$member" ]] || return 0
+    deb_cat "$p" "$member" ./control | sed -n "s/^$field: //p"
+  fi
+}
+
+deb_files() {
+  local p="$1" member
+  if command -v dpkg-deb >/dev/null 2>&1; then
+    dpkg-deb -c "$p" 2>/dev/null | awk '{print $NF}' | sed -e 's|^\./|/|'
+  else
+    member="$(deb_member "$p" data)"
+    [[ -n "$member" ]] || return 0
+    deb_list "$p" "$member" | sed -e 's|^\./|/|'
+  fi
+}
+
+rpm_field() {
+  local p="$1" field="$2"
+  rpm -qp --queryformat "%{$field}" "$p" 2>/dev/null
+}
+
+check_package() {
+  local p="$1" base want_name want_bin want_cfg want_unit
+  local pkg_name pkg_ver pkg_arch files expect_ver got_arch
+  base="$(basename "$p")"
+  [[ -s "$p" ]] || { echo "verify: FAIL: 包为空: $p" >&2; fail=1; return; }
+  check_version_name "$base"
+
+  case "$base" in
+    netrelay-server-*) want_name="netrelay-server"; want_bin="/usr/sbin/netrelay-server"; want_cfg="/etc/netrelay/server.yaml"; want_unit="/usr/lib/systemd/system/netrelay-server.service" ;;
+    netrelay-cli-*) want_name="netrelay-cli"; want_bin="/usr/bin/netrelay-client"; want_cfg="/etc/netrelay/client.yaml"; want_unit="" ;;
+    *) echo "verify: FAIL: 未知包名: $base" >&2; fail=1; return ;;
+  esac
+
+  case "$base" in
+    *.rpm)
+      pkg_name="$(rpm_field "$p" NAME)"
+      pkg_ver="$(rpm_field "$p" VERSION)"
+      pkg_arch="$(rpm_field "$p" ARCH)"
+      files="$(rpm -qpl "$p" 2>/dev/null)"
+      ;;
+    *.deb)
+      pkg_name="$(deb_field "$p" Package)"
+      pkg_ver="$(deb_field "$p" Version)"
+      pkg_arch="$(deb_field "$p" Architecture)"
+      files="$(deb_files "$p")"
+      ;;
+    *) echo "verify: FAIL: 未知包格式: $base" >&2; fail=1; return ;;
+  esac
+
+  [[ "$pkg_name" == "$want_name" ]] \
+    || { echo "verify: FAIL: $base 包名 $pkg_name != $want_name" >&2; fail=1; }
+  expect_ver="$(sanitize_version "$version")"
+  [[ -z "$version" || "$pkg_ver" == "$expect_ver" ]] \
+    || { echo "verify: FAIL: $base 包版本 $pkg_ver != $expect_ver" >&2; fail=1; }
+
+  # 文件名中的架构 -> 包元数据里的架构。
+  got_arch="${base%-linux-*}"; got_arch="${got_arch##*-}"
+  case "$got_arch" in
+    amd64) [[ "$pkg_arch" == "amd64" || "$pkg_arch" == "x86_64" ]] || { echo "verify: FAIL: $base 架构 $pkg_arch != $got_arch" >&2; fail=1; } ;;
+    arm64) [[ "$pkg_arch" == "arm64" || "$pkg_arch" == "aarch64" ]] || { echo "verify: FAIL: $base 架构 $pkg_arch != $got_arch" >&2; fail=1; } ;;
+  esac
+
+  grep -qx "$want_bin" <<<"$files" \
+    || { echo "verify: FAIL: $base 缺少 $want_bin" >&2; fail=1; }
+  grep -qx "$want_cfg" <<<"$files" \
+    || { echo "verify: FAIL: $base 缺少 $want_cfg" >&2; fail=1; }
+  if [[ -n "$want_unit" ]]; then
+    grep -qx "$want_unit" <<<"$files" \
+      || { echo "verify: FAIL: $base 缺少 systemd 单元 $want_unit" >&2; fail=1; }
+  fi
+  ok "包 $base ($pkg_name $pkg_ver $pkg_arch)"
+}
+
+for p in "$dist"/netrelay-server-*.deb "$dist"/netrelay-server-*.rpm \
+         "$dist"/netrelay-cli-*.deb "$dist"/netrelay-cli-*.rpm; do
+  [[ -f "$p" ]] || continue
+  found=1
+  check_package "$p"
+done
+
+# ---- 4. 桌面安装包 ----
 installers=("$dist"/netrelay-client-*)
 for p in "${installers[@]}"; do
   [[ -f "$p" ]] || continue
@@ -111,7 +241,7 @@ done
 
 [[ "$found" -eq 1 ]] || die "在 $dist 中没有找到任何可校验产物"
 
-# ---- 4. SHA256SUMS ----
+# ---- 5. SHA256SUMS ----
 if [[ -f "$dist/SHA256SUMS" ]]; then
   (cd "$dist" && sha256sum -c --ignore-missing SHA256SUMS >/dev/null) \
     || { echo "verify: FAIL: SHA256SUMS 校验失败" >&2; fail=1; }

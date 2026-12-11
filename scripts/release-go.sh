@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 本地生成服务端发行包并校验；桌面端安装包由 Wails 构建脚本生成。
+# 本地生成服务端与命令行客户端发行包（tar.gz + Linux deb/rpm）并校验；
+# 桌面端安装包由 Wails 构建脚本生成。
 #
 # 用法: release-go.sh <version> <commit> <build_time>
 set -euo pipefail
@@ -8,6 +9,12 @@ version="${1:-dev}"; commit="${2:-none}"; build_time="${3:-$(date -u +%Y-%m-%dT%
 version="${version#v}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
+
+if ! command -v nfpm >/dev/null 2>&1; then
+  PATH="$PATH:$HOME/.local/bin:$HOME/go/bin"
+fi
+command -v nfpm >/dev/null 2>&1 \
+  || { echo "release-go: 需要 nfpm，请先安装: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.1" >&2; exit 1; }
 
 mkdir -p dist
 
@@ -20,15 +27,17 @@ build_and_pack() {
   ./scripts/package-$component.sh "$version" "$goos" "$goarch" "$bin"
 }
 
-# 服务端：只发布 Linux。
-build_and_pack server linux amd64
-build_and_pack server linux arm64
+# 服务端与命令行客户端：只发布 Linux。
+for arch in amd64 arm64; do
+  build_and_pack server linux "$arch"
+  build_and_pack client linux "$arch"
+done
 
 # 汇总校验和（不含以往运行残留）。
 (
   cd dist
   shopt -s nullglob
-  files=(netrelay-server-*.tar.gz netrelay-client-*)
+  files=(netrelay-server-* netrelay-cli-*)
   [[ ${#files[@]} -gt 0 ]] || { echo "release-go: 没有生成发行包" >&2; exit 1; }
   sha256sum "${files[@]}" > SHA256SUMS
   cat SHA256SUMS

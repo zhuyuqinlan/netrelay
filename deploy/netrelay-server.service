@@ -1,5 +1,6 @@
 [Unit]
 Description=NetRelay Server
+Documentation=https://github.com/zhuyuqinlan/netrelay
 After=network-online.target
 Wants=network-online.target
 
@@ -7,17 +8,18 @@ Wants=network-online.target
 Type=simple
 User=netrelay
 Group=netrelay
-ExecStart=/usr/sbin/netrelay-server -config /etc/netrelay/server.yaml
+# 不传 -config：按 ~/.config/netrelay/server.yaml > /etc/netrelay/server.yaml 的顺序查找，
+# 前者存在时覆盖包安装的默认配置。
+ExecStart=/usr/sbin/netrelay-server
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536
+RuntimeDirectory=netrelay
+RuntimeDirectoryMode=0750
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/run/netrelay
-AmbientCapabilities=
-CapabilityBoundingSet=
 EnvironmentFile=-/etc/netrelay/server.env
 
 [Install]

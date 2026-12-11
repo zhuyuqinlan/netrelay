@@ -36,3 +36,8 @@ outfile_abs="$(cd "$(dirname "$outfile")" && pwd)/$(basename "$outfile")"
 tar -C "$work" -czf "$outfile_abs" netrelay-server
 
 echo "package-server: 生成 $outfile (version=$version, $goos/$goarch)"
+
+# Linux 额外生成 deb/rpm（含 systemd 单元与 /etc/netrelay/server.yaml 默认配置）。
+if [[ "$goos" == linux ]]; then
+  ./scripts/nfpm.sh server "$version" "$goarch" "$binfile"
+fi

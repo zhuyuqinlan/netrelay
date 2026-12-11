@@ -15,7 +15,7 @@
 ## 目录
 
 ```text
-cmd/                 服务端入口
+cmd/                 服务端与命令行客户端入口
 internal/            协议、会话、认证、配置、客户端核心、中继等实现
 tests/integration/   多客户端集成测试
 configs/             示例配置
@@ -31,7 +31,7 @@ scripts/             构建、打包、校验与压测脚本
 
 ```bash
 make build          # 生成本机服务端
-make build-all      # 交叉编译服务端目标矩阵
+make build-all      # 交叉编译服务端与命令行客户端目标矩阵
 ```
 
 ### 2. 启动服务端
@@ -39,11 +39,51 @@ make build-all      # 交叉编译服务端目标矩阵
 ```bash
 cp configs/server.example.yaml configs/server.local.yaml
 # 可选：在 server.password 填写共享连接密码；留空则客户端无需凭证
-# 启动时可省略 -config：自动查找当前目录 server.yaml / server.local.yaml / configs/server.yaml
+# 启动时可省略 -config：自动查找当前目录 server.yaml / server.local.yaml / configs/server.yaml，
+# 然后是 ~/.config/netrelay/server.yaml > /etc/netrelay/server.yaml
 ./dist/bin/netrelay-server-linux-amd64 -config configs/server.local.yaml
 ```
 
-### 3. 启动桌面客户端
+### 3. 启动命令行客户端
+
+```bash
+make build-client
+# 自动查找 client.yaml：当前目录 -> 可执行文件目录 -> ~/.config/netrelay -> /etc/netrelay
+./dist/bin/netrelay-client-linux-amd64 -config configs/client.local.yaml
+```
+
+配置查找顺序与文件名规则和服务端一致：显式 `-config` > `NETRELAY_CONFIG` > 当前目录 / 可执行文件目录 > `~/.config/netrelay/client.yaml` > `/etc/netrelay/client.yaml`。`-config` 或 `NETRELAY_CONFIG` 指向的文件不存在会直接报错，不做静默回退。
+
+### 4. 安装 deb/rpm（systemd）
+
+发行包包含服务端 systemd 单元、`/etc/netrelay` 默认配置与 MIT 许可证。deb/rpm 均带 GPG 签名，公钥 `netrelay-signing-key.asc` 随 Release 发布：
+
+```bash
+gpg --import netrelay-signing-key.asc   # 校验 deb 用
+sudo rpm --import netrelay-signing-key.asc   # Fedora/RHEL 安装 rpm 前导入
+
+# 服务端：注册 netrelay-server 服务，默认配置 /etc/netrelay/server.yaml
+sudo dpkg -i netrelay-server-<version>-linux-amd64.deb     # Debian/Ubuntu
+sudo rpm -i  netrelay-server-<version>-linux-amd64.rpm     # Fedora/RHEL
+
+# 命令行客户端：默认配置 /etc/netrelay/client.yaml
+sudo dpkg -i netrelay-cli-<version>-linux-amd64.deb
+sudo rpm -i  netrelay-cli-<version>-linux-amd64.rpm
+```
+
+deb 可用随包提供的脚本校验 `_gpgorigin` 签名：`./netrelay-verify-deb-signature.sh netrelay-server-<version>-linux-amd64.deb`；rpm 用 `rpm --checksig <file.rpm>`。
+```
+
+服务端包会创建 `netrelay` 系统用户并 `systemctl enable netrelay-server`，但不会自动启动（避免未配置密码/TLS 时暴露端口）：
+
+```bash
+sudo systemctl start netrelay-server     # 配置 /etc/netrelay/server.yaml 后再启动
+journalctl -u netrelay-server -f
+```
+
+`~/.config/netrelay/server.yaml`（服务运行用户的主目录）或 `~/.config/netrelay/client.yaml` 存在时优先于 `/etc/netrelay` 下的默认配置。`/etc/netrelay/*.yaml` 是包管理器 conffile，升级不会覆盖本地修改。
+
+### 5. 启动桌面客户端
 
 安装 Wails v3 CLI（版本需与 `desktop/go.mod` 一致）：
 
@@ -73,14 +113,18 @@ make package-desktop # 生成安装包（Linux: AppImage/deb/rpm）
 GitHub Actions 位于 `.github/workflows/`：
 
 - `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建与 Linux 安装包检查；也可被发布流程复用。
-- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端发行包、Linux（AppImage/deb/rpm）与 Windows（x64/ARM64 NSIS）桌面安装包，校验后创建或更新 GitHub Release。Windows 产物未签名，SmartScreen 可能提示。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端与命令行客户端的 tar.gz、deb、rpm（含 systemd 服务与 `/etc/netrelay` 默认配置），以及 Linux（AppImage/deb/rpm）与 Windows（x64/ARM64 NSIS）桌面安装包；所有 deb/rpm 由 GPG 签名后发布。Windows 产物未签名，SmartScreen 可能提示。
 
 ```bash
 git tag v1.0.0
 git push origin v1.0.0
 ```
 
-本地可用 `make release` 生成归档与 `SHA256SUMS`，用 `make verify` 校验产物。
+本地可用 `make release VERSION=1.0.0` 生成服务端/命令行客户端发行包（tar.gz + deb/rpm）与 `SHA256SUMS`，用 `make verify VERSION=1.0.0` 校验产物。打包依赖 [nfpm](https://nfpm.goreleaser.com)：
+
+```bash
+go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.1
+```
 
 ## 验证
 
@@ -100,6 +144,7 @@ make test-soak         # 10 分钟稳定性压测（可选）
 - [协议规范](docs/protocol.md)
 - [技术决策](docs/technical-decisions.md)
 - [构建与发布](docs/build-and-release.md)
+- [发布签名](docs/release-signing.md)
 - [路线图](docs/roadmap.md)
 
 ## 安全说明
@@ -108,3 +153,7 @@ make test-soak         # 10 分钟稳定性压测（可选）
 - 设备身份由服务端在握手时生成，客户端只提供设备名称；服务端不保存任何设备信息，进程重启即清空。
 - 服务端不解析任意目标地址，客户端只能发布配置中声明的本地 target。
 - 私钥、证书与本地配置（`*.local.yaml`、`*.key`、`*.pem`）默认被 `.gitignore` 忽略。
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。

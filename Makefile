@@ -3,6 +3,7 @@ SHELL := bash
 
 MODULE      := github.com/zhuyuqinlan/netrelay
 SERVER      := netrelay-server
+CLIENT      := netrelay-client
 DIST        := dist
 VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT      ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
@@ -14,7 +15,7 @@ DESKTOP     := desktop
 PNPM        ?= pnpm
 WAILS       ?= $(shell command -v wails3 2>/dev/null || echo $(HOME)/go/bin/wails3)
 
-.PHONY: help build build-server build-all test test-integration lint clean version release verify check-single-port build-ui desktop-dev build-desktop package-desktop icons
+.PHONY: help build build-server build-client build-all test test-integration lint clean version release verify check-single-port build-ui desktop-dev build-desktop package-desktop icons
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -26,7 +27,11 @@ build-server: ## 构建服务端
 	./scripts/build-go.sh server $(GOOS) $(GOARCH) "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" \
 	  "$(DIST)/bin/$(SERVER)-$(GOOS)-$(GOARCH)$(EXE)"
 
-build-all: ## 构建服务端的全部目标平台
+build-client: ## 构建命令行客户端
+	./scripts/build-go.sh client $(GOOS) $(GOARCH) "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" \
+	  "$(DIST)/bin/$(CLIENT)-$(GOOS)-$(GOARCH)$(EXE)"
+
+build-all: ## 构建服务端与命令行客户端的全部目标平台
 	./scripts/build-all-go.sh "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)"
 
 test: ## Go 单元测试
@@ -45,7 +50,7 @@ version: ## 打印版本信息
 	@printf 'version=%s\ncommit=%s\nbuild_time=%s\ngo=%s/%s\n' \
 	  "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" "$(GOOS)" "$(GOARCH)"
 
-release: ## 生成本地服务端发行包 + SHA256SUMS
+release: ## 生成本地服务端/命令行客户端发行包（tar.gz + deb/rpm）+ SHA256SUMS
 	./scripts/release-go.sh "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)"
 
 verify: ## 校验 dist/ 产物

@@ -22,7 +22,7 @@ NetRelay：基于单个公网 TCP 端口的内网穿透工具。服务端只监�
 
 ```bash
 make build              # 构建宿主平台服务端 -> dist/bin/
-make build-all          # 交叉编译服务端目标矩阵
+make build-all          # 交叉编译服务端与命令行客户端目标矩阵
 make test               # go test ./...
 make test-integration   # go test + tests/integration/ (-race, 120s)
 make lint               # gofmt + go vet + golangci-lint（若已安装）
@@ -53,8 +53,10 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 - 服务端/客户端配置中**未知字段会导致启动失败**（严格解析）。
 - 环境变量占位符（如 `${NETRELAY_PASSWORD}`）在解析前展开。
 - 证书/私钥/`ca_file` 的相对路径**相对于配置文件所在目录**解析，不是工作目录。
-- 服务端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `server.yaml` / `server.local.yaml` / `configs/server*.yaml` > 可执行文件同目录 > `~/.config/netrelay/server.yaml`。
-- 客户端配置查找顺序：`NETRELAY_CONFIG` > `--config <path>` > 可执行文件同目录 / 当前目录 `client.yaml` > `~/.config/netrelay/client.yaml`。
+- 服务端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `server.yaml` / `server.local.yaml` / `configs/server*.yaml` > 可执行文件同目录 > `~/.config/netrelay/server.yaml` > `/etc/netrelay/server.yaml`。
+- 客户端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `client.yaml` / `client.local.yaml` / `configs/client*.yaml` > 可执行文件同目录 > `~/.config/netrelay/client.yaml` > `/etc/netrelay/client.yaml`。
+- deb/rpm 包由 `scripts/nfpm.sh`（nfpm v2.49.1）生成：服务端注册 systemd 服务 `netrelay-server`，默认配置写入 `/etc/netrelay/server.yaml`；命令行客户端默认配置写入 `/etc/netrelay/client.yaml`。两者均标记为 conffile（`config|noreplace`），用户配置优先于系统默认配置。
+- Release 的 deb/rpm 由 `scripts/sign-artifacts.sh` 加 GPG 签名（CI 依赖仓库 secret `GPG_PRIVATE_KEY`），公钥随 Release 发布；本地 `make release` 不自动签名。详见 `docs/release-signing.md`。
 - 客户端连接凭证可选；为空表示免凭证，填写时对应服务端 `server.password`。
 - 密码不落日志；`config.get` 返回时掩码为 `***`。
 - 本地配置与密钥（`configs/*.local.yaml`、`*.key`、`*.pem`）被 `.gitignore` 忽略，别提交。

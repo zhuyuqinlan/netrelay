@@ -4,21 +4,42 @@ import { Delete, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { coreRequest } from '../api'
 import { applyMappings, setError, store } from '../store'
-import type { MappingAddParams, MappingInfo, MappingResult } from '../types'
+import type { MappingInfo, MappingResult } from '../types'
 
 const offline = computed(() => !store.status?.online)
 const otherDevices = computed(() => store.devices.filter((d) => d.device_name !== store.status?.device_name))
 const remoteServices = computed(() => store.services.filter((s) => s.device_name !== store.status?.device_name))
 
 // ---------- 新建表单（弹窗） ----------
+interface MappingForm {
+  id: string
+  /** 本机监听端口，host 由「仅本机」勾选决定 */
+  port: string
+  localOnly: boolean
+  device: string
+  service: string
+  enabled: boolean
+}
+
 const showAdd = ref(false)
 const submitting = ref(false)
 const formRef = ref<FormInstance>()
-const form = reactive<MappingAddParams>({ id: '', listen: '', device: '', service: '', enabled: true })
+const form = reactive<MappingForm>({ id: '', port: '', localOnly: true, device: '', service: '', enabled: true })
+
+function validatePort(_rule: unknown, value: string, callback: (error?: Error) => void): void {
+  const text = value.trim()
+  const port = Number(text)
+  if (!/^\d+$/.test(text) || port < 1 || port > 65535) {
+    callback(new Error('端口应为 1-65535'))
+    return
+  }
+  callback()
+}
+
 const rules: FormRules = {
-  listen: [
-    { required: true, message: '请输入本机监听地址', trigger: 'blur' },
-    { pattern: /^[\w.\-\[\]:]+:\d{1,5}$/, message: '格式应为 host:port', trigger: 'blur' },
+  port: [
+    { required: true, message: '请输入本机监听端口', trigger: 'blur' },
+    { validator: validatePort, trigger: 'blur' },
   ],
   device: [{ required: true, message: '请选择目标设备', trigger: 'change' }],
   service: [{ required: true, message: '请选择目标服务', trigger: 'change' }],
@@ -26,7 +47,8 @@ const rules: FormRules = {
 
 function openAdd(): void {
   form.id = ''
-  form.listen = ''
+  form.port = ''
+  form.localOnly = true
   form.device = otherDevices.value.length === 1 ? otherDevices.value[0]!.device_name : ''
   form.service = ''
   form.enabled = true
@@ -46,9 +68,10 @@ async function submit(): Promise<void> {
   if (!valid) return
   submitting.value = true
   try {
+    const listen = `${form.localOnly ? '127.0.0.1' : '0.0.0.0'}:${form.port.trim()}`
     const r = await coreRequest<MappingResult>('mappings.add', {
       id: form.id.trim(),
-      listen: form.listen.trim(),
+      listen,
       device: form.device,
       service: form.service,
       enabled: form.enabled,
@@ -168,9 +191,15 @@ async function remove(m: MappingInfo): Promise<void> {
         style="margin-bottom: 14px"
       />
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
-        <el-form-item label="本机监听地址" prop="listen">
-          <el-input v-model="form.listen" placeholder="127.0.0.1:18080" autocomplete="off" />
+        <el-form-item label="本机监听端口" prop="port">
+          <el-input v-model="form.port" placeholder="18080" autocomplete="off" />
           <div class="field-hint">映射 ID 会按端口自动生成，可在创建后查看。</div>
+        </el-form-item>
+        <el-form-item label="访问范围">
+          <div>
+            <el-checkbox v-model="form.localOnly">仅本机</el-checkbox>
+            <div class="field-hint">勾选后监听 127.0.0.1；取消勾选则监听 0.0.0.0。</div>
+          </div>
         </el-form-item>
         <el-form-item label="目标设备" prop="device">
           <el-select v-model="form.device" placeholder="请选择设备" style="width: 100%" @change="onPickDevice">

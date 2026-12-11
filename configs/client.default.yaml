@@ -1,0 +1,36 @@
+# NetRelay 命令行客户端默认配置（deb/rpm 安装到 /etc/netrelay/client.yaml）。
+# 用户配置 ~/.config/netrelay/client.yaml 存在时优先于本文件；也可用 -config 显式指定。
+# 未知字段会导致启动失败；未列出的字段使用内置默认值。
+device:
+  # 设备名称，其他客户端用它在 mappings.device 中引用本机
+  name: "netrelay-client"
+
+server:
+  # 服务端地址；请替换为实际部署的 relay.example.com
+  url: "wss://relay.example.com:32920/znet"
+  # 与服务端 password 保持一致；留空表示免凭证
+  password: ""
+  # 建立连接（含 WS 握手）的超时时间
+  connect_timeout: 10s
+
+  tls:
+    # 自定义 CA 证书；留空使用系统根证书，相对路径基于本文件目录
+    ca_file: ""
+    # 校验用的服务端名称；留空则从 URL 的主机名取
+    server_name: ""
+    # 跳过证书校验，仅用于自签名调试，生产环境勿开
+    insecure_skip_verify: false
+
+  reconnect:
+    # 断线后首次重连的等待时间
+    min_delay: 1s
+    # 指数退避的最大等待时间
+    max_delay: 60s
+    # 退避抖动比例，避免多客户端同时重连
+    jitter: 0.2
+
+log:
+  # 日志级别：debug | info | warn | error
+  level: info
+  # 日志格式：text | json
+  format: text
