@@ -78,11 +78,11 @@ verify_archive() {
     || { echo "verify: FAIL: $base 缺少可执行文件" >&2; fail=1; }
   grep -qE "^$topdir/config\.example\.yaml$" <<<"$listing" \
     || { echo "verify: FAIL: $base 缺少 config.example.yaml" >&2; fail=1; }
-  if [[ "$topdir" == "netrelay-cli" ]]; then
-    grep -qE "^$topdir/netrelay-cli$" <<<"$listing" \
-      || { echo "verify: FAIL: $base 缺少 netrelay-cli 命令别名" >&2; fail=1; }
-    grep -qE "^$topdir/netrelay-cli\.service$" <<<"$listing" \
-      || { echo "verify: FAIL: $base 缺少 netrelay-cli.service" >&2; fail=1; }
+  if [[ "$topdir" == "netrelay-client-cli" ]]; then
+    grep -qE "^$topdir/netrelay-client-cli\.service$" <<<"$listing" \
+      || { echo "verify: FAIL: $base 缺少 netrelay-client-cli.service" >&2; fail=1; }
+    grep -qE "^$topdir/netrelay-client-cli\.user\.service$" <<<"$listing" \
+      || { echo "verify: FAIL: $base 缺少 netrelay-client-cli.user.service" >&2; fail=1; }
   fi
   tar -xzf "$p" -C "$work" "$topdir/$binname" 2>/dev/null || true
   target="$work/$topdir/$binname"
@@ -107,10 +107,10 @@ for p in "$dist"/netrelay-server-*.tar.gz; do
   verify_archive "$p" "netrelay-server" "netrelay-server"
 done
 
-for p in "$dist"/netrelay-cli-*.tar.gz; do
+for p in "$dist"/netrelay-client-cli-*.tar.gz; do
   [[ -f "$p" ]] || continue
   found=1
-  verify_archive "$p" "netrelay-cli" "netrelay-client-cli"
+  verify_archive "$p" "netrelay-client-cli" "netrelay-client-cli"
 done
 
 # ---- 3. Linux deb/rpm 包 ----
@@ -170,16 +170,16 @@ rpm_field() {
 }
 
 check_package() {
-  local p="$1" base want_name want_bin want_cfg want_unit want_alias
+  local p="$1" base want_name want_bin want_cfg want_unit want_user_unit
   local pkg_name pkg_ver pkg_arch files expect_ver got_arch
   base="$(basename "$p")"
   [[ -s "$p" ]] || { echo "verify: FAIL: 包为空: $p" >&2; fail=1; return; }
   check_version_name "$base"
 
-  want_alias=""
+  want_user_unit=""
   case "$base" in
     netrelay-server-*) want_name="netrelay-server"; want_bin="/usr/sbin/netrelay-server"; want_cfg="/etc/netrelay/server.yaml"; want_unit="/usr/lib/systemd/system/netrelay-server.service" ;;
-    netrelay-cli-*) want_name="netrelay-cli"; want_bin="/usr/bin/netrelay-client-cli"; want_cfg="/etc/netrelay/client.yaml"; want_unit="/usr/lib/systemd/system/netrelay-cli.service"; want_alias="/usr/bin/netrelay-cli" ;;
+    netrelay-client-cli-*) want_name="netrelay-client-cli"; want_bin="/usr/bin/netrelay-client-cli"; want_cfg="/etc/netrelay/client.yaml"; want_unit="/usr/lib/systemd/system/netrelay-client-cli.service"; want_user_unit="/usr/lib/systemd/user/netrelay-client-cli.service" ;;
     *) echo "verify: FAIL: 未知包名: $base" >&2; fail=1; return ;;
   esac
 
@@ -220,22 +220,23 @@ check_package() {
     grep -qx "$want_unit" <<<"$files" \
       || { echo "verify: FAIL: $base 缺少 systemd 单元 $want_unit" >&2; fail=1; }
   fi
-  if [[ -n "$want_alias" ]]; then
-    grep -qx "$want_alias" <<<"$files" \
-      || { echo "verify: FAIL: $base 缺少命令别名 $want_alias" >&2; fail=1; }
+  if [[ -n "$want_user_unit" ]]; then
+    grep -qx "$want_user_unit" <<<"$files" \
+      || { echo "verify: FAIL: $base 缺少 user 单元 $want_user_unit" >&2; fail=1; }
   fi
   ok "包 $base ($pkg_name $pkg_ver $pkg_arch)"
 }
 
 for p in "$dist"/netrelay-server-*.deb "$dist"/netrelay-server-*.rpm \
-         "$dist"/netrelay-cli-*.deb "$dist"/netrelay-cli-*.rpm; do
+         "$dist"/netrelay-client-cli-*.deb "$dist"/netrelay-client-cli-*.rpm; do
   [[ -f "$p" ]] || continue
   found=1
   check_package "$p"
 done
 
 # ---- 4. 桌面安装包 ----
-installers=("$dist"/netrelay-client-*)
+# 排除 netrelay-client-cli-*（CLI），桌面端文件名以版本号（数字）紧跟 netrelay-client-。
+installers=("$dist"/netrelay-client-[0-9]*)
 for p in "${installers[@]}"; do
   [[ -f "$p" ]] || continue
   found=1

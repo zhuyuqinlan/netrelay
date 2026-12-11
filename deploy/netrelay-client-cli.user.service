@@ -1,0 +1,18 @@
+[Unit]
+Description=NetRelay Client CLI (user service)
+Documentation=https://github.com/zhuyuqinlan/netrelay
+
+[Service]
+Type=simple
+# 用户级单元不设置 User/Group，由 systemd --user 以当前登录用户运行。
+# 配置查找：~/.config/netrelay/client.yaml > /etc/netrelay/client.yaml。
+ExecStart=/usr/bin/netrelay-client-cli
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/netrelay/client.env
+
+[Install]
+WantedBy=default.target

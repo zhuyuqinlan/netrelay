@@ -49,7 +49,7 @@ cp configs/server.example.yaml configs/server.local.yaml
 ```bash
 make build-client
 # 自动查找 client.yaml：当前目录 -> 可执行文件目录 -> ~/.config/netrelay -> /etc/netrelay
-# 构建产物名 netrelay-client-linux-*；deb/rpm 安装后的命令为 netrelay-client-cli（别名 netrelay-cli）
+# 构建产物名 netrelay-client-linux-*；deb/rpm 安装后的命令为 netrelay-client-cli
 ./dist/bin/netrelay-client-linux-amd64 -config configs/client.local.yaml
 ```
 
@@ -67,21 +67,31 @@ sudo rpm --import netrelay-signing-key.asc   # Fedora/RHEL 安装 rpm 前导入
 sudo dpkg -i netrelay-server-<version>-linux-amd64.deb     # Debian/Ubuntu
 sudo rpm -i  netrelay-server-<version>-linux-amd64.rpm     # Fedora/RHEL
 
-# 命令行客户端：命令 netrelay-client-cli（别名 netrelay-cli），注册 netrelay-cli 服务
-sudo dpkg -i netrelay-cli-<version>-linux-amd64.deb
-sudo rpm -i  netrelay-cli-<version>-linux-amd64.rpm
+# 命令行客户端：包/命令 netrelay-client-cli，注册同名 systemd 单元（默认 disable）
+sudo dpkg -i netrelay-client-cli-<version>-linux-amd64.deb
+sudo rpm -i  netrelay-client-cli-<version>-linux-amd64.rpm
 ```
 
 deb 可用随包提供的脚本校验 `_gpgorigin` 签名：`./netrelay-verify-deb-signature.sh netrelay-server-<version>-linux-amd64.deb`；rpm 用 `rpm --checksig <file.rpm>`。
-```
 
-服务端包会创建 `netrelay` 系统用户并 `systemctl enable netrelay-server`；客户端包同样创建该用户并 `systemctl enable netrelay-cli`。两者都不会自动启动（避免未配置密码/TLS 或示例地址时直接跑起来）：
+服务端包会创建 `netrelay` 系统用户并 `systemctl enable netrelay-server`，但不自动启动。客户端包也创建 `netrelay` 用户、安装两种单元，但**默认不 enable、不启动**：
 
 ```bash
 sudo systemctl start netrelay-server     # 配置 /etc/netrelay/server.yaml 后再启动
-sudo systemctl start netrelay-cli        # 配置 /etc/netrelay/client.yaml 后再启动
 journalctl -u netrelay-server -f
-journalctl -u netrelay-cli -f
+```
+
+客户端有两种运行方式：
+
+```bash
+# 方式一：system 服务，以 netrelay 用户运行（需要 root）
+sudo systemctl enable --now netrelay-client-cli
+
+# 方式二：当前用户的 user 服务，不需要 root（推荐普通用户）
+systemctl --user enable --now netrelay-client-cli
+loginctl enable-linger "$USER"   # 未登录也保持运行（可选）
+
+journalctl --user -u netrelay-client-cli -f
 ```
 
 `~/.config/netrelay/server.yaml`（服务运行用户的主目录）或 `~/.config/netrelay/client.yaml` 存在时优先于 `/etc/netrelay` 下的默认配置。`/etc/netrelay/*.yaml` 是包管理器 conffile，升级不会覆盖本地修改。

@@ -3,7 +3,7 @@
 #
 # 用法: nfpm.sh <server|client> <version> <amd64|arm64> <binfile>
 # 产物: dist/netrelay-server-<version>-linux-<arch>.{deb,rpm}
-#       dist/netrelay-cli-<version>-linux-<arch>.{deb,rpm}
+#       dist/netrelay-client-cli-<version>-linux-<arch>.{deb,rpm}
 set -euo pipefail
 
 component="$1"; version="$2"; arch="$3"; binfile="$4"
@@ -53,17 +53,18 @@ case "$component" in
   postremove: $root/deploy/package/server-postremove.sh"
     ;;
   client)
-    name="netrelay-cli"
-    prefix="netrelay-cli"
+    name="netrelay-client-cli"
+    prefix="netrelay-client-cli"
     description="NetRelay command-line client."
     bin_dst="/usr/bin/netrelay-client-cli"
     config_src="$root/configs/client.default.yaml"
     config_dst="/etc/netrelay/client.yaml"
-    extra_contents="  - src: /usr/bin/netrelay-client-cli
-    dst: /usr/bin/netrelay-cli
-    type: symlink
-  - src: $root/deploy/netrelay-cli.service
-    dst: /usr/lib/systemd/system/netrelay-cli.service
+    extra_contents="  - src: $root/deploy/netrelay-client-cli.service
+    dst: /usr/lib/systemd/system/netrelay-client-cli.service
+    file_info:
+      mode: 0644
+  - src: $root/deploy/netrelay-client-cli.user.service
+    dst: /usr/lib/systemd/user/netrelay-client-cli.service
     file_info:
       mode: 0644"
     scripts_block="scripts:

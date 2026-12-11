@@ -336,9 +336,9 @@ make desktop-dev          # 开发模式（需先执行 pnpm --dir desktop insta
 netrelay-server-<version>-linux-<arch>.tar.gz
 netrelay-server-<version>-linux-<arch>.deb
 netrelay-server-<version>-linux-<arch>.rpm
-netrelay-cli-<version>-linux-<arch>.tar.gz
-netrelay-cli-<version>-linux-<arch>.deb
-netrelay-cli-<version>-linux-<arch>.rpm
+netrelay-client-cli-<version>-linux-<arch>.tar.gz
+netrelay-client-cli-<version>-linux-<arch>.deb
+netrelay-client-cli-<version>-linux-<arch>.rpm
 netrelay-client-<version>-windows-<arch>-setup.exe
 netrelay-client-<version>-linux-<arch>.AppImage
 netrelay-client-<version>-linux-<arch>.deb
@@ -358,10 +358,10 @@ netrelay-server/
 ```
 
 ```text
-netrelay-cli/
+netrelay-client-cli/
   netrelay-client-cli
-  netrelay-cli
-  netrelay-cli.service
+  netrelay-client-cli.service
+  netrelay-client-cli.user.service
   config.example.yaml
   README.md
   LICENSE
@@ -375,9 +375,9 @@ deb/rpm 包内布局：
 /etc/netrelay/server.yaml                  # conffile，服务端默认配置
 /etc/netrelay/client.yaml                  # conffile，客户端默认配置
 /usr/lib/systemd/system/netrelay-server.service
-/usr/lib/systemd/system/netrelay-cli.service
-/usr/bin/netrelay-cli                      # 指向 netrelay-client-cli 的别名
-/usr/share/doc/netrelay-server/LICENSE     # 客户端为 netrelay-cli
+/usr/lib/systemd/system/netrelay-client-cli.service
+/usr/lib/systemd/user/netrelay-client-cli.service
+/usr/share/doc/netrelay-server/LICENSE     # 客户端为 netrelay-client-cli
 ```
 
 Tauri 安装包不额外套 ZIP；直接上传安装器。

@@ -37,7 +37,7 @@ done
 (
   cd dist
   shopt -s nullglob
-  files=(netrelay-server-* netrelay-cli-*)
+  files=(netrelay-server-* netrelay-client-cli-*)
   [[ ${#files[@]} -gt 0 ]] || { echo "release-go: 没有生成发行包" >&2; exit 1; }
   sha256sum "${files[@]}" > SHA256SUMS
   cat SHA256SUMS
