@@ -45,6 +45,14 @@ sanitize_version() {
   printf '%s' "${1#v}" | sed -e 's/[^0-9A-Za-z._+~]/-/g' -e 's/-/./g'
 }
 
+# nfpm 会把 1.0 规范化为 1.0.0（semver），比较包版本时同样补齐到三段。
+normalize_version() {
+  local v parts
+  IFS=. read -r -a parts <<<"$(sanitize_version "$1")"
+  while [[ ${#parts[@]} -lt 3 ]]; do parts+=("0"); done
+  printf '%s' "${parts[0]}.${parts[1]}.${parts[2]}"
+}
+
 # ---- 1. 裸二进制（make build / build-all 的输出） ----
 if [[ -d "$dist/bin" ]]; then
   for p in "$dist"/bin/netrelay-server-*; do
@@ -200,8 +208,8 @@ check_package() {
 
   [[ "$pkg_name" == "$want_name" ]] \
     || { echo "verify: FAIL: $base 包名 $pkg_name != $want_name" >&2; fail=1; }
-  expect_ver="$(sanitize_version "$version")"
-  [[ -z "$version" || "$pkg_ver" == "$expect_ver" ]] \
+  expect_ver="$(normalize_version "$version")"
+  [[ -z "$version" || "$(normalize_version "$pkg_ver")" == "$expect_ver" ]] \
     || { echo "verify: FAIL: $base 包版本 $pkg_ver != $expect_ver" >&2; fail=1; }
 
   # 文件名中的架构 -> 包元数据里的架构。
