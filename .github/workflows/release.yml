@@ -158,9 +158,6 @@ jobs:
     name: Desktop Windows ${{ matrix.arch }} (NSIS)
     needs: ci
     runs-on: windows-latest
-    permissions:
-      actions: read
-      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -210,71 +207,11 @@ jobs:
         shell: bash
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Check SignPath configuration
-        shell: pwsh
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-        run: |
-          $required = @{
-            "SIGNPATH_API_TOKEN" = $env:SIGNPATH_API_TOKEN
-            "SIGNPATH_ORGANIZATION_ID" = $env:SIGNPATH_ORGANIZATION_ID
-            "SIGNPATH_PROJECT_SLUG" = $env:SIGNPATH_PROJECT_SLUG
-            "SIGNPATH_SIGNING_POLICY_SLUG" = $env:SIGNPATH_SIGNING_POLICY_SLUG
-          }
-          foreach ($key in $required.Keys) {
-            if (-not $required[$key]) { throw "缺少 SignPath 配置：$key" }
-          }
-
       - name: Build Windows exe
         shell: bash
         run: cd desktop && wails3 task windows:build VERSION="${{ steps.version.outputs.version }}" ARCH="${{ matrix.arch }}"
 
-      - name: Upload unsigned exe
-        id: upload-exe
-        uses: actions/upload-artifact@v4
-        with:
-          name: unsigned-windows-exe-${{ matrix.arch }}-${{ github.run_id }}
-          path: desktop/bin/netrelay-client.exe
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Sign exe with SignPath
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG }}
-          github-artifact-id: ${{ steps.upload-exe.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 1200
-          output-artifact-directory: signed-exe
-
-      - name: Install signed exe
-        shell: pwsh
-        run: |
-          $file = Get-ChildItem "signed-exe" -Recurse -Filter "netrelay-client.exe" |
-            Select-Object -First 1
-          if (-not $file) {
-            Get-ChildItem "signed-exe" -Recurse -Filter "*.zip" | ForEach-Object {
-              Expand-Archive -Path $_.FullName -DestinationPath "signed-exe" -Force
-            }
-            $file = Get-ChildItem "signed-exe" -Recurse -Filter "netrelay-client.exe" |
-              Select-Object -First 1
-          }
-          if (-not $file) { throw "SignPath 未返回 netrelay-client.exe" }
-          Copy-Item $file.FullName "desktop\bin\netrelay-client.exe" -Force
-          $sig = Get-AuthenticodeSignature "desktop\bin\netrelay-client.exe"
-          if ($sig.Status -eq 'NotSigned' -or -not $sig.SignerCertificate) {
-            throw "netrelay-client.exe 签名校验失败"
-          }
-          Write-Host "signed exe: $($sig.SignerCertificate.Subject)"
-
-      - name: Build NSIS installer with signed exe
+      - name: Build NSIS installer
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -294,52 +231,6 @@ jobs:
 
           Copy-Item "desktop\bin\netrelay-client-$env:ARCH-installer.exe" `
             "dist\netrelay-client-$env:VERSION-windows-$env:ARCH-setup.exe" -Force
-
-      - name: Upload unsigned installer
-        id: upload-installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: unsigned-windows-installer-${{ matrix.arch }}-${{ github.run_id }}
-          path: dist/netrelay-client-${{ steps.version.outputs.version }}-windows-${{ matrix.arch }}-setup.exe
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Sign installer with SignPath
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG }}
-          github-artifact-id: ${{ steps.upload-installer.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 1200
-          output-artifact-directory: signed-installer
-
-      - name: Install signed installer
-        shell: pwsh
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          $file = Get-ChildItem "signed-installer" -Recurse -Filter "*.exe" |
-            Select-Object -First 1
-          if (-not $file) {
-            Get-ChildItem "signed-installer" -Recurse -Filter "*.zip" | ForEach-Object {
-              Expand-Archive -Path $_.FullName -DestinationPath "signed-installer" -Force
-            }
-            $file = Get-ChildItem "signed-installer" -Recurse -Filter "*.exe" |
-              Select-Object -First 1
-          }
-          if (-not $file) { throw "SignPath 未返回 NSIS 安装包" }
-          $target = "dist\netrelay-client-$env:VERSION-windows-$env:ARCH-setup.exe"
-          Copy-Item $file.FullName $target -Force
-          $sig = Get-AuthenticodeSignature $target
-          if ($sig.Status -eq 'NotSigned' -or -not $sig.SignerCertificate) {
-            throw "NSIS 安装包签名校验失败"
-          }
-          Write-Host "signed installer: $($sig.SignerCertificate.Subject)"
 
       - name: Create portable zip
         shell: pwsh
@@ -579,7 +470,7 @@ jobs:
             echo "- 服务端 deb/rpm 安装 systemd 服务 netrelay-server，默认配置为 /etc/netrelay/server.yaml（可被 ~/.config/netrelay/server.yaml 覆盖）。"
             echo "- 命令行客户端 deb/rpm 安装 netrelay-client-cli 命令与同名 systemd 单元（默认 disable），默认配置为 /etc/netrelay/client.yaml；system 服务以 netrelay 用户运行，覆盖配置在 /var/lib/netrelay/.config/netrelay/client.yaml。"
             echo "- Linux 桌面安装包提供 amd64/arm64 的 AppImage、deb 与 rpm。"
-            echo "- Windows 桌面安装包提供 amd64/arm64 的 NSIS 安装包与绿色版 zip；exe 与安装包均通过 SignPath Foundation 完成 Authenticode 签名。"
+            echo "- Windows 桌面安装包提供 amd64/arm64 的 NSIS 安装包与绿色版 zip（未做 Authenticode 签名，可能触发 SmartScreen 提示）。"
             echo "- 所有发行包均采用 MIT 许可证。"
             if [ -n "$keyid" ]; then
               echo "- Linux deb/rpm 已使用 GPG 签名；公钥见 \`netrelay-signing-key.asc\`，指纹 \`$keyid\`。"

@@ -10,8 +10,7 @@ NetRelay：基于单个公网 TCP 端口的内网穿透工具。服务端只监�
 
 ## 桌面端是 Wails v3，不是 Tauri
 
-- `desktop/` 是 Wails v3 单进程应用：Go 直接 import `internal/clientcore`，无 sidecar、无 IPC、无 Rust。
-- `desktop/frontend/README.md` 与 `docs/` 中大量 Tauri / Rust sidecar / `--ipc stdio` / `netrelay-core` 的描述是**旧方案遗留，已过时**，不要据此修改代码。以 `desktop/main.go`、`desktop/service.go`、`desktop/Taskfile.yml` 为准。
+- `desktop/` 是 Wails v3 单进程应用：Go 直接 import `internal/clientcore`，无 sidecar、无 IPC、无 Rust。以 `desktop/main.go`、`desktop/service.go`、`desktop/Taskfile.yml` 为准。
 - 前端：Vue 3 + Vite + TypeScript，pnpm 管理。类型检查即 `vue-tsc --noEmit`（`pnpm build` 内含）。
 - Wails CLI 版本必须与 `desktop/go.mod` 一致：`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`。
 - Linux 构建需 WebKit2GTK 4.1 / GTK3 开发库（见 README）。Ubuntu 用 `libayatana-appindicator3-dev`，Fedora 用 `libappindicator-gtk3-devel`。
@@ -37,8 +36,6 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 集成测试：`go test -race ./tests/integration/ -run TestXxx -count=1 -timeout 120s`。
 长时间稳定性测试：`NETRELAY_SOAK=10m go test ./tests/integration/ -run TestSoak -v -timeout 660s`（脚本 `scripts/soak-test.sh`）。
 
-> 注意：根 `README.md` 的「验证」小节列出的 `make test-bridge`、`make check-ipc`、`make test-soak` 在当前 Makefile 中**不存在**（迁移到 Wails 后已移除），别照着跑。
-
 ## 服务端构建与运行
 
 - 入口：`cmd/netrelay-server`。构建用 `CGO_ENABLED=0 -trimpath`，通过 ldflags 注入 `internal/version` 的 Version/Commit/BuildTime。
@@ -56,7 +53,7 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 - 服务端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `server.yaml` / `server.local.yaml` / `configs/server*.yaml` > 可执行文件同目录 > `~/.config/netrelay/server.yaml` > `/etc/netrelay/server.yaml`。
 - 客户端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `client.yaml` / `client.local.yaml` / `configs/client*.yaml` > 可执行文件同目录 > `~/.config/netrelay/client.yaml` > `/etc/netrelay/client.yaml`。
 - deb/rpm 包由 `scripts/nfpm.sh`（nfpm v2.49.1）生成：服务端注册 systemd 服务 `netrelay-server`，默认配置写入 `/etc/netrelay/server.yaml`；命令行客户端安装命令 `netrelay-client-cli` 与同名 systemd 单元（默认 disable），默认配置写入 `/etc/netrelay/client.yaml`。两者均标记为 conffile（`config|noreplace`），用户配置优先于系统默认配置。
-- Release 的 deb/rpm 由 `scripts/sign-artifacts.sh` 加 GPG 签名（CI 依赖仓库 secret `GPG_PRIVATE_KEY`）；Windows exe/NSIS 通过 SignPath Foundation 签名（`SIGNPATH_API_TOKEN` + `SIGNPATH_*` variables）；公钥随 Release 发布。本地 `make release` 不自动签名。详见 `docs/release-signing.md`。
+- Release 的 deb/rpm 由 `scripts/sign-artifacts.sh` 加 GPG 签名（CI 依赖仓库 secret `GPG_PRIVATE_KEY`）；公钥随 Release 发布。本地 `make release` 不自动签名。Windows 产物不做签名。详见 `docs/release-signing.md`。
 - Go 发行 tar.gz 覆盖 Linux/Windows 的 amd64 与 arm64（Linux 另有 deb/rpm）；桌面端 Linux 覆盖 amd64/arm64，Windows 覆盖 amd64/arm64 的 NSIS 与 portable zip。
 - 客户端连接凭证可选；为空表示免凭证，填写时对应服务端 `server.password`。
 - 密码不落日志；`config.get` 返回时掩码为 `***`。
@@ -70,4 +67,4 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 
 ## 文档参考
 
-`docs/architecture.md`（第 4.6 节桌面端描述为当前 Wails 方案，可信）与 `docs/protocol.md` 是协议权威。`docs/technical-decisions.md`、`docs/roadmap.md`、`docs/build-and-release.md` 含较多旧 Tauri 方案描述，参考时以代码为准。
+`docs/architecture.md`（第 4.6 节桌面端描述为当前 Wails 方案，可信）与 `docs/protocol.md` 是协议权威；`docs/technical-decisions.md` 记录 ADR（已按 Wails v3 更新），`docs/release-signing.md` 描述 GPG 发布签名。参考时以代码为准。

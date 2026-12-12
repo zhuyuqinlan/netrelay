@@ -63,46 +63,7 @@ gpg --import netrelay-signing-key.asc
 `verify-deb-signature.sh` 按相同顺序拼接后调用 `gpg --verify`，不依赖
 `debsig-verify` 的 policy 配置。
 
-## 5. Windows Authenticode 签名（SignPath Foundation）
-
-Windows 产物通过 [SignPath Foundation](https://signpath.org/) 的托管签名服务签名，不在仓库或 CI 中保存 PFX 私钥。
-
-### 5.1 前置条件
-
-1. 在 https://signpath.org/ 申请 Foundation 项目（要求公开仓库、开源许可证，审批需要时间）；
-2. 审批通过后在 SignPath 创建 Project、Signing Policy 与 Artifact Configuration；
-3. Artifact Configuration 需要匹配上传 artifact 根目录下的任意 `*.exe`：
-   - 第一次请求提交 `netrelay-client.exe`；
-   - 第二次请求提交 `*-setup.exe`（NSIS 安装包）。
-   同一个 configuration 即可处理两类产物（根类型为 GitHub artifact 的 zip，内含 PE 文件）。
-
-### 5.2 GitHub 配置
-
-| 类型 | 名称 | 说明 |
-|---|---|---|
-| Secret | `SIGNPATH_API_TOKEN` | SignPath API Token（submitter 权限） |
-| Variable | `SIGNPATH_ORGANIZATION_ID` | 组织 ID |
-| Variable | `SIGNPATH_PROJECT_SLUG` | 项目 slug |
-| Variable | `SIGNPATH_SIGNING_POLICY_SLUG` | 签名策略 slug |
-| Variable | `SIGNPATH_ARTIFACT_CONFIG_SLUG` | 可选；留空使用默认 Artifact Configuration |
-
-缺少任一必填项时 Windows 作业会在构建前明确失败。
-
-### 5.3 CI 流程
-
-1. 构建未签名的 `netrelay-client.exe` 并上传为 GitHub artifact；
-2. 调用 `signpath/github-action-submit-signing-request@v3` 签名 exe；
-3. 用签名后的 exe 调用 `makensis` 生成 NSIS 安装包；
-4. 上传安装包并再次提交签名；
-5. 把签名后的 exe 打进 `*-portable.zip`（绿色版）。
-
-这保证 NSIS 内嵌的 exe 和安装包本身都有 Authenticode 签名。
-
-### 5.4 本地/其他证书
-
-如需改用自有 PFX，需要自行在 Windows 环境用 `signtool` 签名，并修改 `release.yml`；当前仓库只集成 SignPath Foundation。
-
-## 6. 轮换密钥
+## 5. 轮换密钥
 
 1. 用 `gen-signing-key.sh` 生成新密钥（或指定新的 UID/目录）；
 2. 更新 `GPG_PRIVATE_KEY`；

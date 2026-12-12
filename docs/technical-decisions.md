@@ -1,7 +1,7 @@
 # NetRelay 技术决策记录（ADR）
 
-> Phase 1 产出。每条决策包含背景、候选方案、结论与代价。
-> 标注“待确认”的条目需要在进入 Phase 2 前由项目负责人确认。
+> 每条决策包含背景、候选方案、结论与代价。
+> 决策与当前实现不一致时，以代码为准；已实现的条目在正文中标注。
 
 ## 决策总览
 
@@ -10,15 +10,15 @@
 | ADR-001 | 公网传输 | 单端口 WSS，服务端同时支持直连 TLS 与反向代理模式 | 已定 |
 | ADR-002 | 多路复用 | 自定义二进制帧 + 每流信用窗口 | 已定 |
 | ADR-003 | 控制消息编码 | 二进制帧头 + 控制消息 JSON | 已定 |
-| ADR-004 | 设备认证 | HMAC-SHA256 挑战应答，Token 不上线 | 已定 |
+| ADR-004 | 设备认证 | 服务端共享密码 + HMAC 挑战应答 | 已实现 |
 | ADR-005 | 服务身份 | 确定性 Service ID + 每设备唯一服务名 | 已定 |
 | ADR-006 | 状态存储 | 进程内内存注册表，不引入数据库 | 已定 |
 | ADR-007 | 服务端数据路径 | 服务端在两条设备会话之间配对转发 | 已定 |
-| ADR-008 | 客户端核心 IPC | 子进程 stdio + NDJSON/JSON-RPC | **已实现** |
+| ADR-008 | 桌面端接入 | Wails v3 同进程直接导入客户端核心，无 sidecar/IPC | 已实现 |
 | ADR-009 | 配置格式 | YAML + `gopkg.in/yaml.v3` | 已定 |
 | ADR-010 | WebSocket 库 | `gorilla/websocket` | 已定 |
 | ADR-011 | 管理接口 | Unix Socket，不新增 TCP 端口 | 已定 |
-| ADR-012 | 桌面技术栈 | Tauri 2 + Vue 3 + TS + Vite + Pinia + Tailwind | 已定 |
+| ADR-012 | 桌面技术栈 | Wails v3 + Vue 3 + TS + Vite + Element Plus | 已实现 |
 | ADR-013 | 日志 | `log/slog` 结构化日志 + UI 环形缓冲 | 已定 |
 | ADR-014 | 版本与协议版本分离 | 应用 SemVer，协议独立 `proto=1` | 已定 |
 
@@ -69,7 +69,7 @@
 
 - 流控、窗口、keepalive、会话管理成熟。
 - GOST 已在实际产品中使用（`listener/mws`）。
-- 实现量小，Phase 2 风险低。
+- 实现量小，风险低。
 
 缺点：
 
@@ -116,14 +116,14 @@
 1. 需求的核心不是“通用多路复用”，而是“带设备/服务语义的流”。自定义协议把元数据、授权结果、错误码、半关闭放在同一层，减少一层适配和状态映射。
 2. yamux/smux 仍需业务头 + 控制通道 + 单流中止/半关闭补丁，实际节省的代码量没有想象中大。
 3. 自定义协议可以直接做“控制帧优先、数据帧公平调度”，避免一条大流量流阻塞控制消息；现成 mux 难以干预其内部调度。
-4. Phase 2 只需要单流打通，Phase 3 再完善窗口与压力测试；风险可以分阶段控制。
+4. 先单流打通，再完善窗口与压力测试；风险可以分阶段控制。
 
 **风险缓解**
 
 - 协议层先用内存 transport 做单元测试与 fuzz，再接 WebSocket。
 - 用 `net.Conn` 抽象每个逻辑流，转发层只做 `io.Copy`，便于测试。
 - 设保守默认值：窗口 256 KiB、单帧 32 KiB、单设备 64 流、全局 1024 流。
-- 若 Phase 3 的流控测试无法在预定时间内稳定，回退方案是 **smux + WS 适配层**（不是 yamux，因为半关闭语义更清晰）；协议控制消息仍保留，数据流改为 smux stream。此回退只影响 `internal/session` 的数据面，不影响注册表、认证、UI。
+- 若流控压测无法稳定，回退方案是 **smux + WS 适配层**（不是 yamux，因为半关闭语义更清晰）；协议控制消息仍保留，数据流改为 smux stream。此回退只影响 `internal/session` 的数据面，不影响注册表、认证、UI。
 
 **确认**
 
@@ -154,21 +154,21 @@
 
 1. 客户端在 REGISTER 中直接发送 Token（简单，但 Token 会出现在内存/日志/抓包调试中）。
 2. 服务端配置设备 ID + Token，客户端用 HMAC 挑战应答（采纳）。
-3. mTLS 客户端证书（安全，但证书分发、轮换、Tauri 打包复杂）。
+3. mTLS 客户端证书（安全，但证书分发、轮换、客户端打包复杂）。
 
 **结论**
 
-- 服务端 `devices[]` 配置：`id`、`name`、`token`、权限。
+- 认证凭据是服务端配置的共享密码 `server.password`；为空表示免凭证。
 - 连接建立后：`REGISTER → CHALLENGE → AUTH(proof) → AUTH_OK`。
-- `proof = HMAC-SHA256(token, "netrelay-auth-v1\n" + device_id + "\n" + nonce + "\n" + ts)`。
-- Nonce 16 字节随机、一次性、30 秒过期；服务端常量时间比较。
-- Token 不写入日志；错误日志只记录 device_id、来源 IP、失败原因类别。
-- 认证失败 5 次/IP/分钟 → 临时封禁 60 秒；认证阶段总超时 10 秒。
+- `proof = HMAC-SHA256(password, "netrelay-auth-v1\n" + device_id + "\n" + nonce + "\n" + ts)`；密码只作为 HMAC 密钥，不在线上传输。
+- 设备 ID 由服务端在握手时生成；Nonce 16 字节随机、一次性、30 秒过期；服务端常量时间比较。
+- 密码不写入日志；错误日志只记录 device_id、来源 IP、失败原因类别。
+- 认证失败超过阈值（`auth.max_failures_per_ip` / `auth.ban_duration`）→ 临时封禁；认证阶段总超时 10 秒。
 - 服务端必须忽略 AUTH 之后任何消息中自称的 device_id；会话身份以认证结果为准。
 
 **代价**
 
-- 首次配置需要为每台设备生成 ID/Token 并写入服务端；Phase 5 可增加一次性注册码，但不作为 v1 必需。
+- 共享密码无法按设备吊销；`internal/auth` 已提供设备 Token 的生成与校验，但尚未接入握手的 `devices[]` 配置，按设备凭据留待后续实现。
 
 ---
 
@@ -188,12 +188,12 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + service_name))[:20]
 - `service_name` 在单设备内唯一，正则 `^[a-z0-9][a-z0-9_-]{0,31}$`。
 - 设备重连、重新发布同名服务时 Service ID 不变，远端映射可以保留。
 - 服务端按 `(device_id, name)` 建唯一索引；冲突返回 `ERROR(CONFLICT)`。
-- `OPEN_STREAM` 使用 `service_id`；客户端映射配置可使用 `device_id/service_name`，由核心解析为 Service ID。
+- `OPEN_STREAM` 使用 `service_id`；客户端映射按 `device_name/service_name` 配置，由核心在在线设备列表中解析为 Service ID。
 
 **代价**
 
 - 服务改名等于新服务，旧映射失效；UI 必须提示。
-- 设备 ID 必须稳定；客户端首次启动生成并持久化。
+- 设备 ID 由服务端在每次握手时生成，尚未持久化；同一设备重连后 ID 会变化，Service ID 随之改变，依赖旧 ID 的映射需要重新解析。
 
 ---
 
@@ -201,10 +201,10 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + service_name))[:20]
 
 **结论**
 
-- Phase 2–4 使用进程内内存注册表：`map[deviceID]*Device`、`map[serviceID]*Service`。
-- 设备配置在启动时加载，作为“已知设备”种子；在线状态、最后在线时间、流量统计都在内存。
+- 使用进程内内存注册表：`map[deviceID]*Device`、`map[serviceID]*Service`。
+- 设备身份与在线状态完全由握手与注册表在内存维护，不读取设备种子配置。
 - 不引入 Redis/MySQL/SQLite。
-- 服务端重启后：在线状态清零，`last_seen` 丢失；Phase 5 可选增加只追加的状态快照文件（非必需）。
+- 服务端重启后：在线状态清零，`last_seen` 丢失；可选增加只追加的状态快照文件（非必需）。
 - 所有跨网络 I/O 不得在持有注册表锁时执行；先取快照，再发送。
 
 **代价**
@@ -224,28 +224,25 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + service_name))[:20]
 
 ---
 
-## ADR-008：客户端核心 IPC（已实现）
+## ADR-008：桌面端接入方式（已实现）
 
 **候选**
 
 1. 本地 HTTP/WebSocket + 随机端口 + Bearer Token。
 2. Unix Socket / Windows Named Pipe + JSON-RPC。
-3. 子进程 stdio + NDJSON + JSON-RPC 2.0（采纳）。
+3. 桌面端同进程直接导入客户端核心库（采纳）。
 
 **结论**
 
-- Tauri Rust 侧启动 `netrelay-core --config <path> --ipc stdio`。
-- stdout 只输出 NDJSON 协议消息；stderr 输出日志。
-- 请求：`{"jsonrpc":"2.0","id":1,"method":"mappings.add","params":{...}}`
-- 响应：`{"jsonrpc":"2.0","id":1,"result":{...}}`
-- 事件：`{"jsonrpc":"2.0","method":"event.state","params":{...}}`
-- 优点：不新增本地 TCP 端口、不需要 Token、生命周期与父进程绑定、跨平台一致。
-- 风险：UI 卡顿会反压 stdout；核心使用带缓冲的编码器，事件可合并，日志走 stderr，不阻塞数据面。
-- 备用：如果 Tauri sidecar 在 Windows 上出现管道问题，退回本地环回 HTTP + 随机 Token；API 语义不变。
+- `desktop/` 是 Wails v3 单进程应用，Go 侧直接 `import "github.com/zhuyuqinlan/netrelay/internal/clientcore"`。
+- 无 sidecar、无 stdio、无本地监听端口；前端通过 Wails 绑定调用 `main.Service.Request`（封装在 `desktop/frontend/src/api.ts`）。
+- 优点：不新增本地端口、不需要 Token、没有子进程生命周期与管道问题，连接生命周期与窗口进程一致。
+- 代价：桌面端与根模块是独立 Go 模块，通过 `replace` 引用；根模块公共 API 变化会直接影响 `desktop/`。
+- 备选 1/2 保留为将来需要跨进程隔离时的方案，当前未实现。
 
 **实现状态**
 
-`internal/ipc` 已实现 NDJSON JSON-RPC 2.0 服务端（响应/事件共享写锁、事件按方法合并、4 MiB 行上限、ctx 可取消）；`internal/ipcservice` 提供 status、devices.list、services.list/publish/unpublish、mappings.list/add/update/remove、logs.query、config.get（Token 脱敏）、core.shutdown 与 `event.*` 事件。`netrelay-core --ipc stdio` 已接入，`make check-ipc` 用真实进程验证 stdout 只含协议消息。
+`desktop/main.go`、`desktop/service.go` 已落地：同进程启动/停止客户端核心、事件经 Wails 事件推送到前端、日志写入 `internal/logging` 的 2000 条环形缓冲供 UI 查询。
 
 ---
 
@@ -296,18 +293,18 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + service_name))[:20]
 
 **结论**
 
-- Tauri 2 + Rust stable。
-- Vue 3 + TypeScript + Vite。
-- Pinia 管理状态，Vue Router 管理页面。
-- Tailwind CSS 4 + 少量自定义组件；不引入重量级 Admin 模板或大型图表库。
-- 页面：首页、设备、服务、端口映射、日志、设置。
-- 前端不实现任何 TCP 转发逻辑；只通过 IPC 调用 Go 核心。
+- Wails v3（Go + 系统 WebView），不是 Tauri；无 Rust、无 sidecar。
+- Vue 3 + TypeScript + Vite；状态用 `desktop/frontend/src/store.ts` 的响应式 store，不引入 Pinia / Vue Router。
+- Element Plus（全量注册 + 中文 locale）承担组件与样式，`styles.css` 只做变量覆写与布局。
+- 页面：仪表盘、设备、服务、端口映射、日志、设置、首次配置。
+- 前端不实现任何 TCP 转发逻辑；只通过 Wails 绑定调用 Go 服务。
 - 流量图使用轻量 SVG sparkline；日志使用虚拟列表。
+- 窗口默认 460×720（最小 380×520），关闭按钮隐藏到系统托盘，核心继续运行。
 
 **代价**
 
-- Tauri 的 Linux 构建依赖 WebKitGTK；CI 必须安装系统依赖。
-- 安装包签名需要额外证书；v1 先提供未签名构建，文档说明。
+- Linux 构建依赖 WebKit2GTK 4.1 + GTK3，CI 必须安装系统依赖。
+- Windows 产物当前不做 Authenticode 签名，可能触发 SmartScreen 提示。
 
 ---
 
@@ -336,21 +333,21 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + service_name))[:20]
 
 ---
 
-## 依赖清单（预期）
+## 依赖清单
 
 | 依赖 | 用途 | 备注 |
 |---|---|---|
-| `github.com/gorilla/websocket` | WSS | 生产验证 |
+| `github.com/gorilla/websocket` | WSS | 生产依赖 |
 | `gopkg.in/yaml.v3` | 配置 | 严格解析 |
 | 标准库 `log/slog`、`net`、`tls`、`http` | 核心 | 无额外依赖 |
-| `github.com/stretchr/testify` | 测试断言（可选） | 仅测试依赖 |
+| `github.com/wailsapp/wails/v3` | 桌面端 | 仅 `desktop/` 模块，v3.1.0 |
+| `vue`、`element-plus` | 桌面端前端 | 仅 `desktop/frontend` |
 
-不引入：GOST、Redis、数据库、消息队列、gRPC、Prometheus SDK、大型 UI 组件库。
+不引入：GOST、Redis、数据库、消息队列、gRPC、Prometheus SDK、大型 UI 模板。
 
 ---
 
 ## 待确认事项
 
-1. ~~**ADR-002 多路复用**~~：已确认采用自定义帧协议。
-2. **ADR-008 IPC**：stdio NDJSON（推荐）还是本地 HTTP？Phase 2 暂不实现，留待 Phase 4 桌面端接入前确认。
-3. **默认服务访问策略**：`allowlist`（推荐，安全）还是 `public`（方便，可信内网）？Phase 2 由每个服务显式声明 `access`，默认 `public`，后续可改为更严格默认。
+1. **设备级 Token 与访问控制**：`internal/auth` 已支持设备 Token 生成与校验，但握手当前只用服务端共享密码；`public` / `allowlist` / `private` 访问级别尚未实现，认证后的设备可映射任意在线服务。
+2. **默认服务访问策略**：若引入访问级别，默认 `public` 还是 `allowlist`。

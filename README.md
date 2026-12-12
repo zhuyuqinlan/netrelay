@@ -7,8 +7,7 @@
 - **单端口**：公网只暴露 WSS 入口，业务流复用同一条连接。
 - **双向**：客户端既可发布本地服务，也可映射其他设备的服务。
 - **无 GOST 依赖**：自研帧协议与连接管理，不提供任意目标 CONNECT，避免 SSRF/开放代理。
-- **认证**：服务端启动密码（可选）+ HMAC 挑战应答；未设置密码则客户端免凭证，密码不落日志。
-- **可控访问**：服务支持 `public` / `allowlist` / `private` 三种访问级别。
+- **准入控制**：服务端共享密码把关，HMAC 挑战应答；未设置密码则客户端免凭证，密码不落日志。认证后的设备可发现并映射在线设备的服务。
 - **健壮性**：每流信用窗口、半关闭（DATA/FIN 有序）、空闲流回收、指数退避重连、断线重连后映射恢复、SIGHUP 热重载证书与连接密码。
 - **桌面端**：Vue 3 界面 + Wails v3 单进程应用，Go 直接驱动客户端核心，无 sidecar、无 IPC。紧凑窗口（默认 460×720）并支持系统托盘，关闭窗口时隐藏到托盘而不中断连接。
 
@@ -21,7 +20,7 @@ tests/integration/   多客户端集成测试
 configs/             示例配置
 desktop/             Wails v3 应用（Go main + 系统托盘）
 desktop/frontend/    Vue 3 前端
-docs/                架构、协议、决策、路线图
+docs/                架构、协议、技术决策、发布签名
 scripts/             构建、打包、校验与压测脚本
 ```
 
@@ -120,7 +119,7 @@ make package-desktop # 生成安装包（Linux: AppImage/deb/rpm）
 GitHub Actions 位于 `.github/workflows/`：
 
 - `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建与 Linux 安装包检查；也可被发布流程复用。
-- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端与命令行客户端（Linux/Windows，amd64/arm64）的 tar.gz、Linux deb/rpm，以及 Linux amd64/arm64 桌面安装包与 Windows amd64/arm64 的 NSIS/绿色版；deb/rpm 由 GPG 签名，Windows exe 与 NSIS 通过 SignPath Foundation 签名后发布。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端与命令行客户端（Linux/Windows，amd64/arm64）的 tar.gz、Linux deb/rpm，以及 Linux amd64/arm64 桌面安装包与 Windows amd64/arm64 的 NSIS/绿色版；deb/rpm 由 GPG 签名，Windows 产物不签名。
 
 ```bash
 git tag v1.0.0
@@ -138,11 +137,12 @@ go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.1
 ```bash
 make test              # Go 单元测试
 make test-integration  # 多客户端集成测试
-make test-bridge       # Rust sidecar 桥测试
+make lint              # gofmt + go vet + golangci-lint
 make build-ui          # 前端类型检查与构建
-make check-ipc         # 真实进程断言 stdout 只有 NDJSON
 make check-single-port # 服务端只有一个 TCP LISTEN
-make test-soak         # 10 分钟稳定性压测（可选）
+
+# 10 分钟稳定性压测（可选）
+NETRELAY_SOAK=10m go test ./tests/integration/ -run TestSoak -v -timeout 660s
 ```
 
 ## 文档
@@ -150,9 +150,7 @@ make test-soak         # 10 分钟稳定性压测（可选）
 - [架构设计](docs/architecture.md)
 - [协议规范](docs/protocol.md)
 - [技术决策](docs/technical-decisions.md)
-- [构建与发布](docs/build-and-release.md)
 - [发布签名](docs/release-signing.md)
-- [路线图](docs/roadmap.md)
 
 ## 安全说明
 

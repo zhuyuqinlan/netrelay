@@ -1,6 +1,6 @@
 # NetRelay 总体架构
 
-> Phase 1 产出。回答的核心问题：
+> 回答的核心问题：
 >
 > **在公网只有一个 TCP 32920 端口的前提下，如何让多个客户端通过同一条 WSS 入口，实现设备注册、服务发现、TCP 端口发布和双向流量中继？**
 
@@ -420,10 +420,10 @@ Server: session close
 帧开销：
 
 - 32 KiB DATA：12 B 帧头 + WebSocket 头（2–14 B）+ TLS 记录，约 0.1%。
-- 1 KiB DATA：约 1–3%；Phase 3 合并小帧可降低。
+- 1 KiB DATA：约 1–3%；合并小帧可降低。
 - 控制消息是 JSON，频率低，可忽略。
 
-**不承诺固定吞吐**；Phase 3 用基准测试给出本机与公网样本。
+**不承诺固定吞吐**；基准测试给出本机与公网样本。
 
 ## 8. 安全模型
 
@@ -495,7 +495,7 @@ Server: session close
 ### 10.1 日志
 
 - 服务端：slog 文本/JSON → stderr/journald。
-- 客户端核心：slog → stderr + 2000 条环形缓冲 → IPC。
+- 客户端核心：slog → stderr + 2000 条环形缓冲，由 Wails 服务查询后推送给前端。
 - 字段：`device_id`、`service_id`、`stream_id`、`remote`、`duration_ms`、`bytes_in/out`、`err`。
 - 审计：认证成功/失败、发布/撤销、授权拒绝、限流、接管、配置重载。
 - 脱敏：密码、proof、完整配置、Authorization。
@@ -576,7 +576,7 @@ Internet → :32920 (Nginx/Caddy TLS) → 127.0.0.1:32920 (Go WS)
 
 ## 13. 配置概要
 
-配置使用 YAML，严格模式（未知字段报错），支持 `${ENV_NAME}` 展开。完整字段与默认值在 Phase 2 的 `configs/*.example.yaml` 中固化；以下是架构级示例。
+配置使用 YAML，严格模式（未知字段报错），支持 `${ENV_NAME}` 展开。完整字段与默认值以 `configs/*.example.yaml` 为准；以下是架构级示例。
 
 ### 13.1 服务端
 

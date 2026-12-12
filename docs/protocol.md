@@ -1,7 +1,7 @@
 # NetRelay 通信协议规范（v1）
 
-> Phase 1 产出。协议版本：`proto=1`；WebSocket 子协议：`netrelay.v1`。
-> 本文是 Phase 2 实现与测试的唯一协议依据。任何字段变更必须先改本文。
+> 协议版本：`proto=1`；WebSocket 子协议：`netrelay.v1`。
+> 本文是实现与测试的唯一协议依据。任何字段变更必须先改本文。
 
 ## 1. 设计目标
 
@@ -383,8 +383,7 @@ service_id = "svc_" + hex(SHA-256(device_id + "\n" + name))[:20]
 ```
 
 - 只能撤销本会话所属设备的服务；否则 `ERROR(FORBIDDEN)`。
-- 已存在的流不强制中断（优雅撤销）；新 `OPEN_STREAM` 返回 `STREAM_REJECT(NOT_FOUND)`。
-- 若配置 `drain_on_unpublish: false`，服务端对所有关联流发 `RST`（Phase 3 可选）。
+- 已存在的流不强制中断；撤销后服务从注册表移除，新 `OPEN_STREAM` 返回 `STREAM_REJECT(NOT_FOUND)`。
 
 ### 4.4 服务列表 / 发现
 
@@ -608,7 +607,7 @@ recv OPEN_STREAM → DIALING
 - 每条流有独立的入站队列和发送窗口。
 - 单条慢流不得阻塞其他流的控制帧和 DATA。
 - 写调度：控制帧优先；DATA 按流轮转（round-robin），避免单条大流量流饥饿其他流。
-- 允许合并同一方向的多个小帧到一条 WS 消息；合并上限 256 KiB 或 1ms，以先到者为准（Phase 3 优化，Phase 2 可逐帧发送）。
+- 允许合并同一方向的多个小帧到一条 WS 消息；合并上限 256 KiB 或 1ms，以先到者为准（可选优化，当前实现逐帧发送）。
 
 ## 6. 心跳、超时与重连
 
