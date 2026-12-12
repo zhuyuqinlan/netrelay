@@ -173,6 +173,11 @@ tasks:
         fi
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
+      # Info.plist 里的版本号是模板常量，这里覆盖为本次发行版本（VERSION 由调用方传入）。
+      - >-
+        perl -0pi -e
+        's{(<key>CFBundle(ShortVersionString|Version)</key>\s*<string>)[^<]*(</string>)}{${1}{{.VERSION}}${3}}g'
+        "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Info.plist"
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'
 
   codesign:adhoc:

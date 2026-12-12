@@ -108,8 +108,11 @@ sudo dnf install -y webkit2gtk4.1-devel gtk3-devel librsvg2-devel \
 ```bash
 make desktop-dev     # 开发模式
 make build-desktop   # 构建当前平台客户端
-make package-desktop # 生成安装包（Linux: AppImage/deb/rpm）
+make package-desktop # 生成安装包（Linux: AppImage/deb/rpm；macOS: dmg）
 ```
+
+macOS 本地构建需要 Xcode Command Line Tools（`xcode-select --install`）。macOS 的 dmg 为未签名、未公证的 ad-hoc 签名包，首次打开会被 Gatekeeper 拦截：在 Finder 中右键选择"打开"，或执行
+`xattr -dr com.apple.quarantine /Applications/netrelay-client.app`。
 
 首次启动会进入配置引导页，填写服务器地址、设备名称与服务端密码（可选）后保存到
 `~/.config/netrelay/client.yaml`（可用 `NETRELAY_CONFIG` 覆盖）。窗口默认 460×720，点击关闭按钮会隐藏到系统托盘；托盘左键显示窗口，右键菜单可显示主窗口、重启连接或彻底退出。
@@ -119,7 +122,7 @@ make package-desktop # 生成安装包（Linux: AppImage/deb/rpm）
 GitHub Actions 位于 `.github/workflows/`：
 
 - `ci.yml`：Push 到 `main` 或 Pull Request 时运行 Go lint/test/交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建与 Linux 安装包检查；也可被发布流程复用。
-- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端与命令行客户端（Linux/Windows，amd64/arm64）的 tar.gz、Linux deb/rpm，以及 Linux amd64/arm64 桌面安装包与 Windows amd64/arm64 的 NSIS/绿色版；deb/rpm 由 GPG 签名，Windows 产物不签名。
+- `release.yml`：推送 `v*` Tag 时运行 CI，构建服务端与命令行客户端（Linux/Windows/macOS，amd64/arm64）的 tar.gz、Linux deb/rpm，以及 Linux amd64/arm64 桌面安装包、Windows amd64/arm64 的 NSIS/绿色版与 macOS amd64/arm64 的 dmg；deb/rpm 由 GPG 签名，Windows 与 macOS 产物不签名（macOS dmg 未公证，首次打开需右键或清除 quarantine 属性）。
 
 ```bash
 git tag v1.0.0

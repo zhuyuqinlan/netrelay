@@ -72,5 +72,5 @@ build-desktop: ## 构建当前平台的桌面客户端二进制
 icons: ## 从 SVG 重新生成各平台图标
 	./scripts/gen-icons.sh
 
-package-desktop: ## 生成当前平台的桌面安装包（Linux: AppImage/deb/rpm）
+package-desktop: ## 生成当前平台的桌面安装包（Linux: AppImage/deb/rpm；macOS: 未签名 dmg）
 	./scripts/package-desktop.sh "$$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/macos/')" "$(GOARCH)" "$(VERSION)"

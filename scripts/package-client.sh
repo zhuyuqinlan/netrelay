@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 打包命令行客户端发行归档：二进制 + 配置模板 + systemd 单元 + MIT 许可证，
+# 打包命令行客户端发行归档：二进制 + 配置模板 + systemd 单元（仅 Linux）+ MIT 许可证，
 # 并在 Linux 上生成 deb/rpm。
 #
 # 用法: package-client.sh <version> <goos> <goarch> [binfile] [outfile]
@@ -30,8 +30,11 @@ cp "configs/client.example.yaml" "$stage/config.example.yaml"
 cp "README.md" "$stage/README.md"
 [[ -f LICENSE ]] && cp LICENSE "$stage/LICENSE"
 if [[ "$goos" != windows ]]; then
-  [[ -f deploy/netrelay-client-cli.service ]] && cp "deploy/netrelay-client-cli.service" "$stage/"
   chmod 755 "$stage/netrelay-client-cli"
+fi
+# systemd 单元只对 Linux 有意义，macOS 归档不放。
+if [[ "$goos" == linux ]]; then
+  [[ -f deploy/netrelay-client-cli.service ]] && cp "deploy/netrelay-client-cli.service" "$stage/"
 fi
 
 mkdir -p "$(dirname "$outfile")"

@@ -50,6 +50,18 @@ jobs:
           - package: client
             goos: windows
             goarch: arm64
+          - package: server
+            goos: darwin
+            goarch: amd64
+          - package: server
+            goos: darwin
+            goarch: arm64
+          - package: client
+            goos: darwin
+            goarch: amd64
+          - package: client
+            goos: darwin
+            goarch: arm64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -260,10 +272,87 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  desktop-macos:
+    name: Desktop macOS ${{ matrix.arch }} (dmg, unsigned)
+    needs: ci
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Install Wails
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm --dir desktop/frontend install --frozen-lockfile
+
+      - name: Derive version from tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build installer
+        run: ./scripts/package-desktop.sh macos ${{ matrix.arch }} "${{ steps.version.outputs.version }}"
+
+      - name: Verify dmg architecture
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          app="desktop/bin/netrelay-client.app/Contents/MacOS/netrelay-client"
+          if [ ! -f "$app" ]; then
+            echo "缺少 .app 内的可执行文件: $app" >&2
+            exit 1
+          fi
+          archs="$(lipo -archs "$app")"
+          echo "lipo -archs: $archs"
+          want="x86_64"
+          [ "$ARCH" = "arm64" ] && want="arm64"
+          case " $archs " in
+            *" $want "*) ;;
+            *) echo "架构不符: 期望 $want，实际 $archs" >&2; exit 1 ;;
+          esac
+          shopt -s nullglob
+          dmgs=(dist/netrelay-client-*-macos-"$ARCH".dmg)
+          if [ ${#dmgs[@]} -ne 1 ]; then
+            echo "macOS $ARCH 的 dmg 数量异常: ${dmgs[*]}" >&2
+            exit 1
+          fi
+          echo "dmg: ${dmgs[*]}"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-${{ matrix.arch }}
+          path: dist/netrelay-client-*
+          if-no-files-found: error
+          retention-days: 3
+
   verify:
     name: Verify artifacts
-    needs: [build-go, desktop-linux, desktop-windows]
-    if: ${{ always() && needs.build-go.result == 'success' && needs.desktop-linux.result == 'success' && needs.desktop-windows.result == 'success' }}
+    needs: [build-go, desktop-linux, desktop-windows, desktop-macos]
+    if: ${{ always() && needs.build-go.result == 'success' && needs.desktop-linux.result == 'success' && needs.desktop-windows.result == 'success' && needs.desktop-macos.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -291,6 +380,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: 'desktop-windows-*'
+          path: dist
+          merge-multiple: true
+
+      - name: Download desktop macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: 'desktop-macos-*'
           path: dist
           merge-multiple: true
 
@@ -368,6 +464,20 @@ jobs:
             done
           done
 
+      - name: Require macOS server/client tar.gz
+        run: |
+          shopt -s nullglob
+          for comp in server client-cli; do
+            for arch in amd64 arm64; do
+              files=(dist/netrelay-$comp-*-darwin-$arch.tar.gz)
+              if [ ${#files[@]} -eq 0 ]; then
+                echo "缺少 netrelay-$comp darwin/$arch tar.gz" >&2
+                exit 1
+              fi
+              echo "netrelay-$comp darwin/$arch: ${files[*]}"
+            done
+          done
+
       - name: Require desktop Linux amd64 and arm64
         run: |
           shopt -s nullglob
@@ -398,6 +508,18 @@ jobs:
               exit 1
             fi
             echo "Windows $arch portable: ${files[*]}"
+          done
+
+      - name: Require macOS amd64 and arm64 dmgs
+        run: |
+          shopt -s nullglob
+          for arch in amd64 arm64; do
+            files=(dist/netrelay-client-[0-9]*-macos-$arch.dmg)
+            if [ ${#files[@]} -eq 0 ]; then
+              echo "缺少 macOS $arch dmg" >&2
+              exit 1
+            fi
+            echo "macOS $arch: ${files[*]}"
           done
 
       - name: Generate SHA256SUMS
@@ -471,11 +593,12 @@ jobs:
             echo
             echo "### 说明"
             echo
-            echo "- 服务端与命令行客户端发布 Linux/Windows（amd64/arm64）的 tar.gz；Linux 另提供 deb 与 rpm。"
+            echo "- 服务端与命令行客户端发布 Linux/Windows/macOS（amd64/arm64）的 tar.gz；Linux 另提供 deb 与 rpm。"
             echo "- 服务端 deb/rpm 安装 systemd 服务 netrelay-server，默认配置为 /etc/netrelay/server.yaml（可被 ~/.config/netrelay/server.yaml 覆盖）。"
             echo "- 命令行客户端 deb/rpm 安装 netrelay-client-cli 命令与同名 systemd 单元（默认 disable），默认配置为 /etc/netrelay/client.yaml；system 服务以 netrelay 用户运行，覆盖配置在 /var/lib/netrelay/.config/netrelay/client.yaml。"
             echo "- Linux 桌面安装包提供 amd64/arm64 的 AppImage、deb 与 rpm。"
             echo "- Windows 桌面安装包提供 amd64/arm64 的 NSIS 安装包与绿色版 zip（未做 Authenticode 签名，可能触发 SmartScreen 提示）。"
+            echo "- macOS 桌面安装包提供 amd64/arm64 的 dmg（未签名、未公证，首次打开需在 Finder 中右键选择“打开”，或执行 \`xattr -dr com.apple.quarantine /Applications/netrelay-client.app\`）。"
             echo "- 所有发行包均采用 MIT 许可证。"
             if [ -n "$keyid" ]; then
               echo "- Linux deb/rpm 已使用 GPG 签名；公钥见 \`netrelay-signing-key.asc\`，指纹 \`$keyid\`。"

@@ -68,3 +68,13 @@ gpg --import netrelay-signing-key.asc
 1. 用 `gen-signing-key.sh` 生成新密钥（或指定新的 UID/目录）；
 2. 更新 `GPG_PRIVATE_KEY`；
 3. 发布后保留旧公钥至少一个版本，便于校验历史发行包。
+
+## 6. macOS 桌面端 dmg（不签名）
+
+macOS 桌面端只产出 ad-hoc 签名的 `.app` 与 dmg，没有 Developer ID 签名和公证：
+
+- CI 用 `macos-15` runner 分别构建 amd64、arm64 的 `netrelay-client-<version>-macos-<arch>.dmg`。
+- 未签名、未公证的包首次打开会被 Gatekeeper 拦截，用户需在 Finder 中右键"打开"，
+  或执行 `xattr -dr com.apple.quarantine /Applications/netrelay-client.app`。
+- 若日后改用 Developer ID，需要在 Secrets 中提供证书与公证凭据，并在
+  `desktop/build/darwin/Taskfile.yml` 的 `sign` 任务上串联 `notarytool`。

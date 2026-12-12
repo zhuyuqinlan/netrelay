@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 打包服务端发行归档：二进制 + 配置模板 + 文档 + systemd unit。
+# 打包服务端发行归档：二进制 + 配置模板 + 文档 + systemd unit（仅 Linux）。
 #
 # 用法: package-server.sh <version> <goos> <goarch> [binfile] [outfile]
 #   默认 binfile: dist/bin/netrelay-server-<goos>-<goarch>[.exe]
@@ -29,8 +29,11 @@ cp "configs/server.example.yaml" "$stage/config.example.yaml"
 cp "README.md" "$stage/README.md"
 [[ -f LICENSE ]] && cp LICENSE "$stage/LICENSE"
 if [[ "$goos" != windows ]]; then
-  [[ -f deploy/netrelay-server.service ]] && cp "deploy/netrelay-server.service" "$stage/"
   chmod 755 "$stage/netrelay-server"
+fi
+# systemd 单元只对 Linux 有意义，macOS 归档不放。
+if [[ "$goos" == linux ]]; then
+  [[ -f deploy/netrelay-server.service ]] && cp "deploy/netrelay-server.service" "$stage/"
 fi
 
 mkdir -p "$(dirname "$outfile")"

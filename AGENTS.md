@@ -54,7 +54,7 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 - 客户端配置查找顺序：`-config` > `NETRELAY_CONFIG` > 当前目录 `client.yaml` / `client.local.yaml` / `configs/client*.yaml` > 可执行文件同目录 > `~/.config/netrelay/client.yaml` > `/etc/netrelay/client.yaml`。
 - deb/rpm 包由 `scripts/nfpm.sh`（nfpm v2.49.1）生成：服务端注册 systemd 服务 `netrelay-server`，默认配置写入 `/etc/netrelay/server.yaml`；命令行客户端安装命令 `netrelay-client-cli` 与同名 systemd 单元（默认 disable），默认配置写入 `/etc/netrelay/client.yaml`。两者均标记为 conffile（`config|noreplace`），用户配置优先于系统默认配置。
 - Release 的 deb/rpm 由 `scripts/sign-artifacts.sh` 加 GPG 签名（CI 依赖仓库 secret `GPG_PRIVATE_KEY`）；公钥随 Release 发布。本地 `make release` 不自动签名。Windows 产物不做签名。详见 `docs/release-signing.md`。
-- Go 发行 tar.gz 覆盖 Linux/Windows 的 amd64 与 arm64（Linux 另有 deb/rpm）；桌面端 Linux 覆盖 amd64/arm64，Windows 覆盖 amd64/arm64 的 NSIS 与 portable zip。
+- Go 发行 tar.gz 覆盖 Linux/Windows/macOS 的 amd64 与 arm64（Linux 另有 deb/rpm）；桌面端 Linux 覆盖 amd64/arm64 的 AppImage/deb/rpm，Windows 覆盖 amd64/arm64 的 NSIS 与 portable zip，macOS 覆盖 amd64/arm64 的 dmg（ad-hoc 签名、未公证，首次打开需右键“打开”或清除 quarantine）。
 - 客户端连接凭证可选；为空表示免凭证，填写时对应服务端 `server.password`。
 - 密码不落日志；`config.get` 返回时掩码为 `***`。
 - 本地配置与密钥（`configs/*.local.yaml`、`*.key`、`*.pem`）被 `.gitignore` 忽略，别提交。
@@ -62,7 +62,7 @@ make check-single-port  # 先 build-server，再断言服务端只有一个 TCP 
 ## CI / 发布
 
 - `.github/workflows/ci.yml`：push `main` 或 PR 时跑 Go lint/test（`-race`）、交叉编译、集成测试、前端类型检查与构建、Wails 桌面构建 + Linux 打包。
-- `.github/workflows/release.yml`：推送 `v*` tag 触发，复用 CI 后构建服务端发行包与 Linux/Windows（x64 + ARM64）桌面安装包，校验后创建 GitHub Release。不再发布 macOS 产物。
+- `.github/workflows/release.yml`：推送 `v*` tag 触发，复用 CI 后构建服务端/命令行客户端（Linux/Windows/macOS，amd64/arm64）与 Linux/Windows（x64 + ARM64）桌面安装包及 macOS amd64/arm64 的未签名 dmg，校验后创建 GitHub Release。macOS dmg 未公证，首次打开需右键“打开”或清除 quarantine 属性。
 - 本地归档：`make release` 生成产物 + `SHA256SUMS`，`make verify` 校验。
 
 ## 文档参考
