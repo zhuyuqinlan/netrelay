@@ -223,12 +223,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "生成 WebView2 bootstrapper 失败" }
 
           $archFlag = if ($env:ARCH -eq "amd64") { "AMD64" } else { "ARM64" }
+          # NSIS 的 VIProductVersion 必须是四段，project.nsi 会再追加一段，这里先补齐到三段。
+          $parts = @($env:VERSION -split '\.')
+          while ($parts.Count -lt 3) { $parts += '0' }
+          $nsisVersion = ($parts[0..2] -join '.')
           Push-Location "$env:GITHUB_WORKSPACE\desktop\build\windows\nsis"
           & makensis "-DARG_WAILS_${archFlag}_BINARY=$env:GITHUB_WORKSPACE\desktop\bin\netrelay-client.exe" `
-            "-DINFO_PRODUCTVERSION=$env:VERSION" project.nsi
+            "-DINFO_PRODUCTVERSION=$nsisVersion" project.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis 打包失败" }
           Pop-Location
 
+          New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "desktop\bin\netrelay-client-$env:ARCH-installer.exe" `
             "dist\netrelay-client-$env:VERSION-windows-$env:ARCH-setup.exe" -Force
 
