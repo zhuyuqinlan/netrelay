@@ -8,7 +8,7 @@ import Mappings from './pages/Mappings.vue'
 import Services from './pages/Services.vue'
 import Settings from './pages/Settings.vue'
 import Setup from './pages/Setup.vue'
-import { dismissError, restartCore, store } from './store'
+import { restartCore, store } from './store'
 
 type PageKey = 'dashboard' | 'devices' | 'services' | 'mappings' | 'logs' | 'settings'
 
@@ -72,8 +72,7 @@ async function onRestart(): Promise<void> {
     </header>
 
     <main class="app-main">
-      <el-alert v-if="store.error" type="error" :closable="true" show-icon :title="store.error" @close="dismissError" />
-      <el-alert v-else-if="store.coreError" type="warning" :closable="false" show-icon title="客户端配置异常" :description="store.coreError" />
+      <el-alert v-if="store.coreError" type="warning" :closable="false" show-icon title="客户端配置异常" :description="store.coreError" />
       <el-alert
         v-else-if="!coreRunning"
         type="error"

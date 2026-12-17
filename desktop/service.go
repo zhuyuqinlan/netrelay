@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -257,7 +256,7 @@ func (s *Service) Request(method string, params map[string]any) (any, error) {
 	case "mappings.remove":
 		return s.removeMapping(params)
 	case "logs.query":
-		return s.queryLogs(params), nil
+		return s.queryLogs(params)
 	case "config.get":
 		return s.configSnapshot(), nil
 	case "config.state":
@@ -280,7 +279,7 @@ func (s *Service) Request(method string, params map[string]any) (any, error) {
 		go s.Quit()
 		return map[string]any{"ok": true}, nil
 	default:
-		return nil, fmt.Errorf("unknown method %q", method)
+		return nil, fmt.Errorf("不支持的操作: %s", method)
 	}
 }
 
@@ -364,16 +363,21 @@ func (s *Service) publish(params map[string]any) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	name := strings.TrimSpace(p.Name)
+	target := strings.TrimSpace(p.Target)
+	description := strings.TrimSpace(p.Description)
+	if err := validatePublishParams(name, target, description); err != nil {
+		return nil, err
+	}
 	if name == "" {
-		name = autoPublishName(p.Target, core.Published())
+		name = autoPublishName(target, core.Published())
 	}
 	pub := config.Publish{
 		Name:        name,
-		Target:      p.Target,
-		Description: p.Description,
+		Target:      target,
+		Description: description,
 	}
 	if err := core.Publish(ctx, pub); err != nil {
-		return nil, fmt.Errorf("发布失败: %w", err)
+		return nil, translateCoreError("发布失败", err)
 	}
 	s.persistConfig(core)
 	return map[string]any{"ok": true, "published": core.Published()}, nil
@@ -390,14 +394,24 @@ func (s *Service) unpublish(params map[string]any) (any, error) {
 	if err := decodeParams(params, &p); err != nil {
 		return nil, err
 	}
-	name := p.Name
+	name := trimSpace(p.Name)
 	if name == "" {
-		return nil, errors.New("name 必填")
+		return nil, errors.New("服务名称不能为空")
+	}
+	published := false
+	for _, item := range core.Published() {
+		if item.Name == name {
+			published = true
+			break
+		}
+	}
+	if !published {
+		return nil, fmt.Errorf("服务「%s」未发布或已被撤销", name)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := core.Unpublish(ctx, name); err != nil {
-		return nil, fmt.Errorf("撤销发布失败: %w", err)
+		return nil, translateCoreError("撤销发布失败", err)
 	}
 	s.persistConfig(core)
 	return map[string]any{"ok": true, "published": core.Published()}, nil
@@ -421,18 +435,24 @@ func (s *Service) addMapping(params map[string]any) (any, error) {
 		return nil, err
 	}
 	id := strings.TrimSpace(p.ID)
+	listen := strings.TrimSpace(p.Listen)
+	device := strings.TrimSpace(p.Device)
+	service := strings.TrimSpace(p.Service)
+	if err := validateMappingParams(id, listen, service); err != nil {
+		return nil, err
+	}
 	if id == "" {
-		id = autoMappingID(p.Listen, core.Mappings())
+		id = autoMappingID(listen, core.Mappings())
 	}
 	info, err := core.AddMapping(config.Mapping{
 		ID:      id,
-		Listen:  p.Listen,
-		Device:  p.Device,
-		Service: p.Service,
+		Listen:  listen,
+		Device:  device,
+		Service: service,
 		Enabled: p.Enabled,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("新增映射失败: %w", err)
+		return nil, formatMappingError("新增映射失败", id, err)
 	}
 	s.persistConfig(core)
 	return map[string]any{"ok": true, "mapping": info}, nil
@@ -450,12 +470,16 @@ func (s *Service) updateMapping(params map[string]any) (any, error) {
 	if err := decodeParams(params, &p); err != nil {
 		return nil, err
 	}
-	if p.ID == "" || p.Enabled == nil {
-		return nil, errors.New("id 和 enabled 必填")
+	id := trimSpace(p.ID)
+	if id == "" {
+		return nil, errors.New("映射 ID 不能为空")
 	}
-	info, err := core.SetMappingEnabled(p.ID, *p.Enabled)
+	if p.Enabled == nil {
+		return nil, errors.New("启用状态不能为空")
+	}
+	info, err := core.SetMappingEnabled(id, *p.Enabled)
 	if err != nil {
-		return nil, fmt.Errorf("更新映射失败: %w", err)
+		return nil, formatMappingError("更新映射失败", id, err)
 	}
 	s.persistConfig(core)
 	return map[string]any{"ok": true, "mapping": info}, nil
@@ -472,29 +496,35 @@ func (s *Service) removeMapping(params map[string]any) (any, error) {
 	if err := decodeParams(params, &p); err != nil {
 		return nil, err
 	}
-	if p.ID == "" {
-		return nil, errors.New("id 必填")
+	id := trimSpace(p.ID)
+	if id == "" {
+		return nil, errors.New("映射 ID 不能为空")
 	}
-	if err := core.RemoveMapping(p.ID); err != nil {
-		return nil, fmt.Errorf("删除映射失败: %w", err)
+	if err := core.RemoveMapping(id); err != nil {
+		return nil, translateCoreError("删除映射失败", err)
 	}
 	s.persistConfig(core)
 	return map[string]any{"ok": true, "mappings": core.Mappings()}, nil
 }
 
-func (s *Service) queryLogs(params map[string]any) any {
+func (s *Service) queryLogs(params map[string]any) (any, error) {
 	var p struct {
 		Level string `json:"level"`
 		Limit int    `json:"limit"`
 	}
-	_ = decodeParams(params, &p)
+	if err := decodeParams(params, &p); err != nil {
+		return nil, err
+	}
+	if err := validateLogQuery(p.Level, p.Limit); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	ring := s.ring
 	s.mu.Unlock()
 	if ring == nil {
-		return map[string]any{"logs": []logging.Entry{}}
+		return map[string]any{"logs": []logging.Entry{}}, nil
 	}
-	return map[string]any{"logs": ring.Query(p.Level, p.Limit)}
+	return map[string]any{"logs": ring.Query(strings.ToLower(trimSpace(p.Level)), p.Limit)}, nil
 }
 
 // ConfigState 描述当前配置是否可用。
@@ -594,7 +624,7 @@ func (s *Service) persistConfig(core *clientcore.Core) {
 		if log != nil {
 			log.Warn("保存客户端配置失败", "err", err)
 		}
-		s.setLastError("保存客户端配置失败: " + err.Error())
+		s.setLastError("保存客户端配置失败：" + describeConfigSaveError(err).Error())
 	}
 }
 
@@ -611,6 +641,14 @@ func (s *Service) saveConfig(params map[string]any) (any, error) {
 	defer s.lifecycleMu.Unlock()
 	var in configInput
 	if err := decodeParams(params, &in); err != nil {
+		return nil, err
+	}
+	serverURL, err := validateServerURL(in.ServerURL)
+	if err != nil {
+		return nil, err
+	}
+	logLevel, logFormat, err := validateLogOptions(in.LogLevel, in.LogFormat)
+	if err != nil {
 		return nil, err
 	}
 
@@ -644,17 +682,17 @@ func (s *Service) saveConfig(params map[string]any) (any, error) {
 	if p := trimSpace(in.ServerPassword); p != "" && p != "***" {
 		cfg.Server.Password = p
 	}
-	// 支持 host、host:port、https://host 等简写；SaveClient 会归一化并校验。
-	cfg.Server.URL = trimSpace(in.ServerURL)
-	if in.LogLevel != "" {
-		cfg.Log.Level = trimSpace(in.LogLevel)
+	// 已在上方校验并归一化为 ws:// 或 wss:// 地址。
+	cfg.Server.URL = serverURL
+	if logLevel != "" {
+		cfg.Log.Level = logLevel
 	}
-	if in.LogFormat != "" {
-		cfg.Log.Format = trimSpace(in.LogFormat)
+	if logFormat != "" {
+		cfg.Log.Format = logFormat
 	}
 
 	if err := config.SaveClient(path, cfg); err != nil {
-		return nil, err
+		return nil, describeConfigSaveError(err)
 	}
 
 	s.stopCore()
@@ -707,17 +745,6 @@ func autoMappingID(listen string, existing []clientcore.MappingInfo) string {
 		}
 		id = fmt.Sprintf("%s-%d", base, i)
 	}
-}
-
-func decodeParams(params map[string]any, out any) error {
-	b, err := json.Marshal(params)
-	if err != nil {
-		return fmt.Errorf("参数无效: %w", err)
-	}
-	if err := json.Unmarshal(b, out); err != nil {
-		return fmt.Errorf("参数无效: %w", err)
-	}
-	return nil
 }
 
 func trimSpace(s string) string { return strings.TrimSpace(s) }

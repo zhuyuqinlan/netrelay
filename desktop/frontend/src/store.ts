@@ -1,6 +1,7 @@
 // 全局共享状态：集中处理与核心的通信、事件分发与错误提示
 import { reactive, readonly } from 'vue'
-import { coreRequest, coreRestart, coreRunning, subscribeCoreEvents, errorMessage } from './api'
+import { ElMessage } from 'element-plus'
+import { coreRequest, coreRestart, coreRunning, subscribeCoreEvents, friendlyError } from './api'
 import type {
   ClientStatus,
   ConfigInput,
@@ -32,7 +33,6 @@ export interface Store {
   /** 最近若干次统计，用于 sparkline */
   history: { bytes_in: number; bytes_out: number }[]
   loading: boolean
-  error: string | null
 }
 
 const MAX_LOGS = 2000
@@ -52,21 +52,20 @@ const state = reactive<Store>({
   logs: [],
   history: [],
   loading: false,
-  error: null,
 })
 
-let clearErrorTimer: number | undefined
-
+/** 弹出可读的错误提示；相同文案会自动合并，避免连续请求刷屏 */
 export function setError(err: unknown): void {
-  state.error = errorMessage(err)
-  window.clearTimeout(clearErrorTimer)
-  clearErrorTimer = window.setTimeout(() => {
-    state.error = null
-  }, 6000)
+  ElMessage.error({
+    message: friendlyError(err),
+    grouping: true,
+    showClose: true,
+    duration: 5000,
+  })
 }
 
-export function dismissError(): void {
-  state.error = null
+function setCoreError(message: string | null | undefined): void {
+  state.coreError = message ? friendlyError(message) : null
 }
 
 export function addLog(entry: LogEntry): void {
@@ -181,7 +180,7 @@ export async function refreshAll(): Promise<void> {
     state.config = config
     state.configPath = config.config_path ?? state.configPath
     if (config.configured !== undefined) state.configured = config.configured
-    state.coreError = config.error || null
+    setCoreError(config.error)
   } catch (err) {
     setError(err)
   } finally {
@@ -231,7 +230,7 @@ export async function saveConfig(input: ConfigInput): Promise<void> {
   const cs = await coreRequest<ConfigState>('config.state')
   state.configured = cs.configured
   state.configPath = cs.path
-  state.coreError = cs.error ?? null
+  setCoreError(cs.error)
   state.core = 'running'
   await Promise.all([refreshAll(), loadLogs()])
 }
@@ -255,7 +254,7 @@ export async function bootstrap(): Promise<void> {
     const cs = await coreRequest<ConfigState>('config.state')
     state.configured = cs.configured
     state.configPath = cs.path
-    state.coreError = cs.error ?? null
+    setCoreError(cs.error)
   } catch (err) {
     setError(err)
   }
